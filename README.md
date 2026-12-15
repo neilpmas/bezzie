@@ -126,7 +126,13 @@ const auth = createBezzie({
 <a href="/auth/login?prompt=select_account">Switch account</a>
 ```
 
-Values are passed as given (the first one, if repeated) and checked by the provider; `returnTo` works as before. They come from the browser, so list only parameters anyone may set. Parameters bezzie sets or relies on can't be listed, and `createBezzie()` throws a `ConfigError` if you try: `client_id`, `client_secret`, `redirect_uri`, `response_type`, `response_mode`, `scope`, `state`, `nonce`, `code_challenge`, `code_challenge_method`, `audience`, `resource`, `request`, `request_uri` and `returnTo`. Use `scopes` and `audience` in the config for those.
+Values are passed as given (the first one, if repeated, up to 2048 characters) and checked by the provider; `returnTo` works as before. A parameter already on the provider's authorization URL is never overridden. Names are letters, digits, `_`, `.` and `-`, matched case-insensitively.
+
+**You list names, not values.** The values come from the browser, and anyone can send a link that sets them. So:
+- Listing `prompt` also allows `prompt=none`, which bezzie doesn't support: if the user isn't signed in at the provider, they land on `/auth/callback`'s error page.
+- Bezzie doesn't check what parameters like `organization`, `connection`, `idp`, `kc_idp_hint`, `hd`, `acr_values` or `kc_action` did. If you list one, check the matching claim (`org_id`, `hd`, `acr`) in `mapClaims`, or restrict it at the provider.
+
+Parameters that would change the client, the redirect, the PKCE, state or DPoP binding, what tokens or claims are issued, or the request as a whole can't be listed, and `createBezzie()` throws a `ConfigError` if you try: `client_id`, `client_secret`, `redirect_uri`, `response_type`, `response_mode`, `scope`, `state`, `nonce`, `code_challenge`, `code_challenge_method`, `dpop_jkt`, `audience`, `resource`, `claims`, `authorization_details`, `include_granted_scopes`, `request`, `request_uri`, `registration`, `sessionToken` (Okta), `max_age`, `id_token_hint` and `returnTo`. Use `scopes` and `audience` in the config for those. `max_age` is reserved because bezzie doesn't verify `auth_time`, so a browser-supplied value would only look like a check.
 
 ## Ending a Session from Your Own Route
 

@@ -83,6 +83,9 @@ The core invariant: **access tokens and refresh tokens never leave the Worker**.
 
 **Also not covered by this:** a *sustained* flood operating right at the configured rate for a long period. The default (`limit: 10, windowSeconds: 120`) bounds burst throughput — it turns "exhausted in seconds" into "would take hours of sustained, easily-detectable effort" — but one determined IP sustaining the allowed rate for a full day can still exceed a typical free-tier daily write quota. This is rate limiting, not a hard daily cap; treat it as one layer, and pair it with edge-level protection (e.g. Cloudflare's own Rate Limiting rules) for an actual guarantee.
 
+### Browser-chosen authorization parameters (`loginParams`)
+`/auth/login` copies only the query parameters the app lists in `loginParams` onto the authorization URL. A listed value can't override a parameter bezzie sets (each is written by name, after bezzie's own) or one the provider's `authorization_endpoint` already carries, and values over 2048 characters are dropped. Parameters that change the client, redirect, PKCE/state/DPoP binding, the tokens or claims issued, or the request as a whole are reserved and rejected at `createBezzie()`, as is Okta's `sessionToken`, which would sign the browser in with someone else's credential (login-CSRF). The list is copied when validated, so later changes to the app's array have no effect.
+
 ---
 
 ## What bezzie does NOT protect against
@@ -117,6 +120,7 @@ bezzie forwards access tokens to upstream APIs in `Authorization: Bearer` header
 | KV namespace access control | Restrict KV access to the Worker only |
 | Client secret security | Store via `wrangler secret` — never in `wrangler.toml` |
 | Upstream token validation | Validate Bearer tokens in every upstream service |
+| `loginParams` | List only parameters any visitor may set; values are not filtered. Check the claims behind tenant or assurance parameters (`organization` → `org_id`, `hd`, `acr_values` → `acr`) in `mapClaims`, or restrict them at the IdP |
 | Short access token TTL | Configure 15–60 min at the IdP |
 | HTTPS only | Enforce at Cloudflare — never serve over HTTP in production |
 | Dependency auditing | Run `npm audit` regularly — bezzie itself has minimal dependencies |

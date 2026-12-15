@@ -8,6 +8,9 @@ import { adapterRateLimitStore, checkRateLimit, describeWait, getClientIp, warnN
 import { isSafeRelativePath } from './redirect'
 import { endLocalSession, revokeRefreshToken, sessionCookieName as getSessionCookieName } from './teardown'
 
+// The longest loginParams value passed to the provider, as for returnTo.
+const MAX_LOGIN_PARAM_LENGTH = 2048
+
 export function authRoutes<TUser extends object = Record<string, unknown>>(
   config: ResolvedBezzieConfig<TUser>,
   cache: DiscoveryCache
@@ -143,9 +146,13 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
     }
     // Pass through only the query parameters the app listed. createBezzie()
     // has already rejected any that bezzie sets, so none can override them.
+    // Never override a parameter the provider's authorization_endpoint
+    // already carries, and drop over-long values rather than build a
+    // redirect proxies or the provider may refuse.
+    const endpointParams = new URL(as.authorization_endpoint).searchParams
     for (const name of config.loginParams ?? []) {
       const value = c.req.query(name)
-      if (value !== undefined) {
+      if (value !== undefined && value.length <= MAX_LOGIN_PARAM_LENGTH && !endpointParams.has(name)) {
         authorizationUrl.searchParams.set(name, value)
       }
     }
