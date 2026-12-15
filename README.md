@@ -151,6 +151,29 @@ app.get('/api/me', (c) => {
 })
 ```
 
+## Calling the Middleware from Your Own
+
+To decide per request whether to require a session, call the handler from your own middleware. Pass your app's Hono env as the type argument: Hono's `Context` only accepts the exact env a handler was typed for, so any env other than exactly bezzie's needs it, including one that only adds `Bindings`.
+
+```typescript
+import type { AuthenticatedVariables } from 'bezzie'
+
+type AppEnv = {
+  Bindings: Env
+  Variables: AuthenticatedVariables<MyUser> & { requestId: string }
+}
+const app = new Hono<AppEnv>()
+const auth = createBezzie<MyUser>({ /* ... */ })
+const signedIn = auth.middleware<AppEnv>()
+
+app.use('/api/*', async (c, next) => {
+  if (c.req.path === '/api/health') return next()
+  return signedIn(c, next)
+})
+```
+
+The env must include bezzie's variables with bezzie's types: `AuthenticatedVariables<MyUser>`, or `OptionalVariables<MyUser>` for `auth.optionalMiddleware<AppEnv>()` (keep `user` and `accessToken` optional there). Routes you skip, like `/api/health` above, are still typed as having `c.var.user`, but it isn't set: don't read it there. Mounting directly with `app.use(path, auth.middleware())` needs no type argument.
+
 ## Forwarding Upstream
 
 The `accessToken` on the context is intended for the app to forward to an upstream service (e.g., a Spring Boot API or any other microservice), since Bezzie doesn't mutate request headers directly.

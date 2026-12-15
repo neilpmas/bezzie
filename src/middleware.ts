@@ -256,10 +256,20 @@ async function authenticate<TUser extends object = Record<string, unknown>>(
   return { type: 'authenticated', user: session.user, accessToken: session.accessToken }
 }
 
+/**
+ * Hono env for routes behind `middleware()`: just bezzie's variables.
+ */
+export type AuthenticatedEnv<TUser extends object = Record<string, unknown>> = { Variables: AuthenticatedVariables<TUser> }
+
+/**
+ * Hono env for routes behind `optionalMiddleware()`: just bezzie's variables.
+ */
+export type OptionalEnv<TUser extends object = Record<string, unknown>> = { Variables: OptionalVariables<TUser> }
+
 export function middleware<TUser extends object = Record<string, unknown>>(
   config: ResolvedBezzieConfig<TUser>,
   cache: DiscoveryCache
-): MiddlewareHandler<{ Variables: AuthenticatedVariables<TUser> }> {
+): MiddlewareHandler<AuthenticatedEnv<TUser>> {
   return async (c, next) => {
     const result = await authenticate(c, config, cache)
 
@@ -286,7 +296,7 @@ export function middleware<TUser extends object = Record<string, unknown>>(
 export function optionalMiddleware<TUser extends object = Record<string, unknown>>(
   config: ResolvedBezzieConfig<TUser>,
   cache: DiscoveryCache
-): MiddlewareHandler<{ Variables: OptionalVariables<TUser> }> {
+): MiddlewareHandler<OptionalEnv<TUser>> {
   return async (c, next) => {
     const result = await authenticate(c, config, cache)
 
