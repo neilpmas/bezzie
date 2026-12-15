@@ -266,25 +266,11 @@ export type AuthenticatedEnv<TUser extends object = Record<string, unknown>> = {
  */
 export type OptionalEnv<TUser extends object = Record<string, unknown>> = { Variables: OptionalVariables<TUser> }
 
-/**
- * Middleware that requires a valid session and sets `c.var.user` and `c.var.accessToken`.
- *
- * Generic over the app's Hono env `E`, which must include bezzie's variables.
- * Pass the app's env when calling the handler from your own middleware, so it
- * accepts a context whose env has variables of its own (Hono's `Context` is
- * invariant in its env): `const signedIn = middleware<MyUser, AppEnv>(...)`.
- */
-export function middleware<
-  TUser extends object = Record<string, unknown>,
-  E extends AuthenticatedEnv<TUser> = AuthenticatedEnv<TUser>,
->(
+export function middleware<TUser extends object = Record<string, unknown>>(
   config: ResolvedBezzieConfig<TUser>,
   cache: DiscoveryCache
-): MiddlewareHandler<E> {
-  // Typed for exactly bezzie's env, then widened to E: the handler only reads
-  // the request and sets bezzie's own variables, so it is safe for any env
-  // that includes them. Types only; no runtime difference.
-  const handler: MiddlewareHandler<AuthenticatedEnv<TUser>> = async (c, next) => {
+): MiddlewareHandler<AuthenticatedEnv<TUser>> {
+  return async (c, next) => {
     const result = await authenticate(c, config, cache)
 
     if (result.type === 'unauthenticated') {
@@ -302,23 +288,16 @@ export function middleware<
     // Call next()
     await next()
   }
-  return handler as unknown as MiddlewareHandler<E>
 }
 
 /**
  * Middleware that sets user context if a session exists but always calls next().
- *
- * Generic over the app's Hono env `E`, as for `middleware()`.
  */
-export function optionalMiddleware<
-  TUser extends object = Record<string, unknown>,
-  E extends OptionalEnv<TUser> = OptionalEnv<TUser>,
->(
+export function optionalMiddleware<TUser extends object = Record<string, unknown>>(
   config: ResolvedBezzieConfig<TUser>,
   cache: DiscoveryCache
-): MiddlewareHandler<E> {
-  // See middleware(): typed for bezzie's env, widened to E.
-  const handler: MiddlewareHandler<OptionalEnv<TUser>> = async (c, next) => {
+): MiddlewareHandler<OptionalEnv<TUser>> {
+  return async (c, next) => {
     const result = await authenticate(c, config, cache)
 
     if (result.type === 'authenticated') {
@@ -330,5 +309,4 @@ export function optionalMiddleware<
     // Always call next()
     await next()
   }
-  return handler as unknown as MiddlewareHandler<E>
 }

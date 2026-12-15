@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { Hono } from 'hono'
+import { Hono, type MiddlewareHandler } from 'hono'
 import * as oauth from 'oauth4webapi'
-import { createBezzie, MemoryAdapter, type AuthenticatedVariables, type OptionalVariables } from '../src'
+import { createBezzie, middleware, MemoryAdapter, type AuthenticatedVariables, type OptionalVariables } from '../src'
 import { adapterFactory } from './helpers'
 
 vi.mock('oauth4webapi', async () => {
@@ -137,10 +137,72 @@ describe('optionalMiddleware() with an app env that has its own variables (#304)
 
   it('rejects an app env without bezzie\'s variables', () => {
     const { auth } = setup()
+    type OtherEnv = { Variables: { requestId: string } }
+
+    // @ts-expect-error OtherEnv has no `user` or `accessToken`
+    const maybeSignedIn = auth.optionalMiddleware<OtherEnv>()
+    expect(maybeSignedIn).toBeTypeOf('function')
+  })
+
+  it('rejects an app env whose user is the wrong type', () => {
+    const { auth } = setup()
     type OtherEnv = { Variables: { user: string } }
 
     // @ts-expect-error OtherEnv's `user` is not bezzie's user type
     const maybeSignedIn = auth.optionalMiddleware<OtherEnv>()
     expect(maybeSignedIn).toBeTypeOf('function')
+  })
+})
+
+describe('middleware() env types: Bindings, custom user, standalone export (#304)', () => {
+  it('needs the app env when it only adds Bindings', () => {
+    const { auth } = setup()
+    type WorkerEnv = { Bindings: { KV: KVNamespace }; Variables: AuthenticatedVariables }
+    const app = new Hono<WorkerEnv>()
+    const signedIn = auth.middleware<WorkerEnv>()
+    const untyped = auth.middleware()
+
+    app.use('/api/*', async (c, next) => signedIn(c, next))
+    app.use('/other/*', async (c, next) => {
+      // @ts-expect-error an env with Bindings is not exactly bezzie's env
+      return untyped(c, next)
+    })
+    app.get('/api/me', (c) => c.text(`${c.var.user.sub} ${typeof c.env.KV}`))
+    expect(app).toBeDefined()
+  })
+
+  it('takes the custom user type from createBezzie<TUser>()', () => {
+    interface MyUser {
+      role: 'admin' | 'member'
+    }
+    const auth = createBezzie<MyUser>({
+      issuer,
+      clientId: 'test-client-id',
+      clientSecret: 'test-client-secret',
+      adapter: adapterFactory(new MemoryAdapter<MyUser>()),
+      baseUrl: 'https://app.test.com',
+    })
+    type AppEnv = { Variables: AuthenticatedVariables<MyUser> & { requestId: string } }
+    const app = new Hono<AppEnv>()
+    const signedIn = auth.middleware<AppEnv>()
+
+    app.use('/api/*', async (c, next) => signedIn(c, next))
+    app.get('/api/role', (c) => c.text(c.var.user.role))
+
+    type DefaultUserEnv = { Variables: AuthenticatedVariables & { requestId: string } }
+    // @ts-expect-error the env's user has no `role`, so it isn't bezzie's MyUser
+    const wrongUser = auth.middleware<DefaultUserEnv>()
+
+    expect(app).toBeDefined()
+    expect(wrongUser).toBeTypeOf('function')
+  })
+
+  it('keeps the standalone export\'s return type', () => {
+    type Returned = ReturnType<typeof middleware>
+    type IsAny<T> = 0 extends 1 & T ? true : false
+    const notAny: IsAny<Returned> = false
+    const handler: MiddlewareHandler<{ Variables: AuthenticatedVariables<object> }> = null as unknown as Returned
+    expect(notAny).toBe(false)
+    expect(handler).toBeNull()
   })
 })

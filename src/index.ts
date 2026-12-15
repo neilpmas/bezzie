@@ -348,11 +348,23 @@ export interface Bezzie<TUser extends object = Record<string, unknown>> {
    * Mounted directly (`app.use('/api/*', auth.middleware())`) it needs no type
    * argument. To call it from your own middleware, pass your app's Hono env,
    * which must include bezzie's variables: `auth.middleware<AppEnv>()`.
+   * Hono's `Context` only accepts the exact env a handler was typed for, so
+   * any env other than exactly bezzie's (extra variables or `Bindings`)
+   * needs it.
+   *
+   * The env's `user` and `accessToken` should be bezzie's own types
+   * (`AuthenticatedVariables<TUser>`): TypeScript accepts a narrower type
+   * there, but the middleware sets the values it has.
    */
   middleware: <E extends AuthenticatedEnv<TUser> = AuthenticatedEnv<TUser>>() => MiddlewareHandler<E>
 
   /**
    * Returns a Hono middleware that sets user context if a session exists but always calls next().
+   *
+   * Takes the app's Hono env as for `middleware()`, here including
+   * `OptionalVariables<TUser>`. Keep `user` and `accessToken` optional in
+   * that env: TypeScript accepts required ones, but they are unset when
+   * there's no session.
    */
   optionalMiddleware: <E extends OptionalEnv<TUser> = OptionalEnv<TUser>>() => MiddlewareHandler<E>
 
@@ -430,8 +442,11 @@ function createBezzie<TUser extends object = Record<string, unknown>>(
 
   return {
     routes: () => router,
-    middleware: <E extends AuthenticatedEnv<TUser>>() => middleware<TUser, E>(resolvedConfig, cache),
-    optionalMiddleware: <E extends OptionalEnv<TUser>>() => optionalMiddleware<TUser, E>(resolvedConfig, cache),
+    // The handlers are typed for exactly bezzie's env and widened to the app's
+    // env E: they only read the request and set bezzie's own variables, so
+    // they work with any env that includes them. Types only.
+    middleware: <E extends AuthenticatedEnv<TUser>>() => middleware(resolvedConfig, cache) as unknown as MiddlewareHandler<E>,
+    optionalMiddleware: <E extends OptionalEnv<TUser>>() => optionalMiddleware(resolvedConfig, cache) as unknown as MiddlewareHandler<E>,
     cspContributions: () => cspContributions(resolvedConfig, cache),
     rateLimiter: (options: RateLimiterOptions) => createRateLimiter(adapterRateLimitStore(resolvedConfig.adapter), options),
     endSession: (c: Context, options?: EndSessionOptions) => endSession(c, resolvedConfig, cache, options),
