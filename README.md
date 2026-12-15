@@ -103,11 +103,30 @@ This gives you:
 
 | Route | Description |
 |---|---|
-| `GET /auth/login` | Redirects to provider, initiates Authorization Code + PKCE flow. Supports `?returnTo=/path` query param for post-login redirect; falls back to `defaultReturnTo` (default `/`). |
+| `GET /auth/login` | Redirects to provider, initiates Authorization Code + PKCE flow. Supports `?returnTo=/path` query param for post-login redirect; falls back to `defaultReturnTo` (default `/`). Passes through any query parameters listed in `loginParams`. |
 | `GET /auth/callback` | Exchanges code for tokens, stores session in KV, sets cookie. |
 | `POST /auth/logout` | Clears session, clears cookie, revokes the refresh token, redirects to provider logout. If the provider can't be reached, the local session is still cleared and it returns a 502 explaining that the user is still signed in at the provider. |
 
 ---
+
+## Passing Parameters to the Provider
+
+To send provider options with the sign-in redirect, list them in `loginParams`. `/auth/login` then copies those query parameters onto the authorization URL; anything not listed is ignored. For example, a "Create an account" button that opens Auth0's sign-up screen:
+
+```typescript
+const auth = createBezzie({
+  ...providers.auth0('your-tenant.auth0.com'),
+  // ...
+  loginParams: ['screen_hint', 'prompt', 'login_hint'],
+})
+```
+
+```html
+<a href="/auth/login?screen_hint=signup&returnTo=/welcome">Create an account</a>
+<a href="/auth/login?prompt=select_account">Switch account</a>
+```
+
+Values are passed as given (the first one, if repeated) and checked by the provider; `returnTo` works as before. They come from the browser, so list only parameters anyone may set. Parameters bezzie sets or relies on can't be listed, and `createBezzie()` throws a `ConfigError` if you try: `client_id`, `client_secret`, `redirect_uri`, `response_type`, `response_mode`, `scope`, `state`, `nonce`, `code_challenge`, `code_challenge_method`, `audience`, `resource`, `request`, `request_uri` and `returnTo`. Use `scopes` and `audience` in the config for those.
 
 ## Ending a Session from Your Own Route
 
@@ -293,6 +312,7 @@ adapter: new MemoryAdapter()
 | `baseUrl` | `string` | *required* | Base URL of your application (used for callback and redirects) |
 | `audience` | `string` | — | API audience identifier |
 | `scopes` | `string[]` | `['openid', 'profile', 'email', 'offline_access']` | OAuth scopes to request. Replaces the default list entirely. |
+| `loginParams` | `string[]` | — | Query parameters `/auth/login` passes through to the authorization URL, e.g. `['screen_hint', 'prompt', 'login_hint']`. See [Passing Parameters to the Provider](#passing-parameters-to-the-provider). |
 | `routes` | `object` | `{ login: '/login', callback: '/callback', logout: '/logout' }` | Custom route paths for auth routes |
 | `cookieName` | `string` | `'__Host-session'` | Name of the session cookie |
 | `secureCookies` | `boolean` | `true` | When `false`, drops the `Secure` flag and `__Host-` prefix from all cookies — for plain-HTTP localhost development. Never disable in production. |

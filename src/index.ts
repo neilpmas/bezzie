@@ -172,6 +172,29 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
   scopes?: string[]
 
   /**
+   * Query parameters `/auth/login` passes through to the provider's
+   * authorization URL, by name. Only listed names pass; any other query
+   * parameter is ignored, as without this option. Values are passed as
+   * given (first value only, URL-encoded) and validated by the provider.
+   *
+   * For provider options such as Auth0's `screen_hint=signup`, or
+   * `prompt=login`/`prompt=select_account` and `login_hint`. The values come
+   * from the browser, so list only parameters any visitor may set.
+   *
+   * Parameters bezzie sets or relies on can't be listed: `client_id`,
+   * `client_secret`, `redirect_uri`, `response_type`, `response_mode`,
+   * `scope`, `state`, `nonce`, `code_challenge`, `code_challenge_method`,
+   * `audience`, `resource`, `request`, `request_uri` and `returnTo`
+   * (matched case-insensitively). `createBezzie()` throws a `ConfigError`
+   * if any is listed.
+   *
+   * @example
+   * loginParams: ['screen_hint', 'prompt', 'login_hint']
+   * // GET /auth/login?screen_hint=signup → ...&screen_hint=signup
+   */
+  loginParams?: string[]
+
+  /**
    * Buffer in seconds for refreshing the access token before it expires.
    * @default 60
    */
@@ -401,6 +424,47 @@ export interface Bezzie<TUser extends object = Record<string, unknown>> {
 }
 
 /**
+ * Authorization request parameters bezzie sets or relies on, so
+ * `loginParams` can't pass them from the browser: they would change the
+ * client, the redirect, the PKCE or state binding, how the response comes
+ * back, which tokens are issued, or replace the request as a whole.
+ * `returnTo` is bezzie's own `/auth/login` parameter.
+ */
+const RESERVED_LOGIN_PARAMS = new Set([
+  'client_id',
+  'client_secret',
+  'redirect_uri',
+  'response_type',
+  'response_mode',
+  'scope',
+  'state',
+  'nonce',
+  'code_challenge',
+  'code_challenge_method',
+  'audience',
+  'resource',
+  'request',
+  'request_uri',
+  'returnto',
+])
+
+const LOGIN_PARAM_NAME = /^[A-Za-z0-9_.-]+$/
+
+function validateLoginParams(names: unknown): void {
+  if (!Array.isArray(names)) {
+    throw new ConfigError('config_invalid', 'Bezzie: loginParams must be an array of parameter names')
+  }
+  for (const name of names) {
+    if (typeof name !== 'string' || !LOGIN_PARAM_NAME.test(name)) {
+      throw new ConfigError('config_invalid', `Bezzie: loginParams has an invalid parameter name: ${JSON.stringify(name)}`)
+    }
+    if (RESERVED_LOGIN_PARAMS.has(name.toLowerCase())) {
+      throw new ConfigError('config_invalid', `Bezzie: loginParams can't include ${name}: bezzie sets or relies on it`)
+    }
+  }
+}
+
+/**
  * Creates a new Bezzie instance.
  *
  * @param config Bezzie configuration
@@ -431,6 +495,10 @@ function createBezzie<TUser extends object = Record<string, unknown>>(
     if (!isSafeRelativePath(config.defaultReturnTo)) {
       throw new ConfigError('config_invalid', 'Bezzie: defaultReturnTo must be a relative path starting with / (not //), with no backslashes or control characters')
     }
+  }
+
+  if (config.loginParams !== undefined) {
+    validateLoginParams(config.loginParams)
   }
 
   // SessionAdapterFactory keeps its original constraint so existing custom factories still type-check.

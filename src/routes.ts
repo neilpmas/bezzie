@@ -141,6 +141,14 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
     if (config.audience) {
       authorizationUrl.searchParams.set('audience', config.audience)
     }
+    // Pass through only the query parameters the app listed. createBezzie()
+    // has already rejected any that bezzie sets, so none can override them.
+    for (const name of config.loginParams ?? []) {
+      const value = c.req.query(name)
+      if (value !== undefined) {
+        authorizationUrl.searchParams.set(name, value)
+      }
+    }
 
     if (!secure) {
       const requestUrl = new URL(c.req.url)
