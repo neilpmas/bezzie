@@ -3,8 +3,8 @@ import { authRoutes } from './routes'
 import {
   middleware,
   optionalMiddleware,
-  type AuthenticatedVariables,
-  type OptionalVariables,
+  type AuthenticatedEnv,
+  type OptionalEnv,
   type LoginHookContext,
   type RefreshHookContext,
   type LogoutHookContext,
@@ -344,13 +344,17 @@ export interface Bezzie<TUser extends object = Record<string, unknown>> {
 
   /**
    * Returns a Hono middleware that protects routes and manages sessions.
+   *
+   * Mounted directly (`app.use('/api/*', auth.middleware())`) it needs no type
+   * argument. To call it from your own middleware, pass your app's Hono env,
+   * which must include bezzie's variables: `auth.middleware<AppEnv>()`.
    */
-  middleware: () => MiddlewareHandler<{ Variables: AuthenticatedVariables<TUser> }>
+  middleware: <E extends AuthenticatedEnv<TUser> = AuthenticatedEnv<TUser>>() => MiddlewareHandler<E>
 
   /**
    * Returns a Hono middleware that sets user context if a session exists but always calls next().
    */
-  optionalMiddleware: () => MiddlewareHandler<{ Variables: OptionalVariables<TUser> }>
+  optionalMiddleware: <E extends OptionalEnv<TUser> = OptionalEnv<TUser>>() => MiddlewareHandler<E>
 
   /**
    * Returns the CSP directive fragments (origins keyed by directive) that
@@ -426,8 +430,8 @@ function createBezzie<TUser extends object = Record<string, unknown>>(
 
   return {
     routes: () => router,
-    middleware: () => middleware(resolvedConfig, cache),
-    optionalMiddleware: () => optionalMiddleware(resolvedConfig, cache),
+    middleware: <E extends AuthenticatedEnv<TUser>>() => middleware<TUser, E>(resolvedConfig, cache),
+    optionalMiddleware: <E extends OptionalEnv<TUser>>() => optionalMiddleware<TUser, E>(resolvedConfig, cache),
     cspContributions: () => cspContributions(resolvedConfig, cache),
     rateLimiter: (options: RateLimiterOptions) => createRateLimiter(adapterRateLimitStore(resolvedConfig.adapter), options),
     endSession: (c: Context, options?: EndSessionOptions) => endSession(c, resolvedConfig, cache, options),
@@ -444,6 +448,8 @@ export type {
   Variables,
   AuthenticatedVariables,
   OptionalVariables,
+  AuthenticatedEnv,
+  OptionalEnv,
   LoginHookContext,
   RefreshHookContext,
   LogoutHookContext,

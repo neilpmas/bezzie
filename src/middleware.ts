@@ -256,11 +256,35 @@ async function authenticate<TUser extends object = Record<string, unknown>>(
   return { type: 'authenticated', user: session.user, accessToken: session.accessToken }
 }
 
-export function middleware<TUser extends object = Record<string, unknown>>(
+/**
+ * Hono env for routes behind `middleware()`: just bezzie's variables.
+ */
+export type AuthenticatedEnv<TUser extends object = Record<string, unknown>> = { Variables: AuthenticatedVariables<TUser> }
+
+/**
+ * Hono env for routes behind `optionalMiddleware()`: just bezzie's variables.
+ */
+export type OptionalEnv<TUser extends object = Record<string, unknown>> = { Variables: OptionalVariables<TUser> }
+
+/**
+ * Middleware that requires a valid session and sets `c.var.user` and `c.var.accessToken`.
+ *
+ * Generic over the app's Hono env `E`, which must include bezzie's variables.
+ * Pass the app's env when calling the handler from your own middleware, so it
+ * accepts a context whose env has variables of its own (Hono's `Context` is
+ * invariant in its env): `const signedIn = middleware<MyUser, AppEnv>(...)`.
+ */
+export function middleware<
+  TUser extends object = Record<string, unknown>,
+  E extends AuthenticatedEnv<TUser> = AuthenticatedEnv<TUser>,
+>(
   config: ResolvedBezzieConfig<TUser>,
   cache: DiscoveryCache
-): MiddlewareHandler<{ Variables: AuthenticatedVariables<TUser> }> {
-  return async (c, next) => {
+): MiddlewareHandler<E> {
+  // Typed for exactly bezzie's env, then widened to E: the handler only reads
+  // the request and sets bezzie's own variables, so it is safe for any env
+  // that includes them. Types only; no runtime difference.
+  const handler: MiddlewareHandler<AuthenticatedEnv<TUser>> = async (c, next) => {
     const result = await authenticate(c, config, cache)
 
     if (result.type === 'unauthenticated') {
@@ -278,16 +302,23 @@ export function middleware<TUser extends object = Record<string, unknown>>(
     // Call next()
     await next()
   }
+  return handler as unknown as MiddlewareHandler<E>
 }
 
 /**
  * Middleware that sets user context if a session exists but always calls next().
+ *
+ * Generic over the app's Hono env `E`, as for `middleware()`.
  */
-export function optionalMiddleware<TUser extends object = Record<string, unknown>>(
+export function optionalMiddleware<
+  TUser extends object = Record<string, unknown>,
+  E extends OptionalEnv<TUser> = OptionalEnv<TUser>,
+>(
   config: ResolvedBezzieConfig<TUser>,
   cache: DiscoveryCache
-): MiddlewareHandler<{ Variables: OptionalVariables<TUser> }> {
-  return async (c, next) => {
+): MiddlewareHandler<E> {
+  // See middleware(): typed for bezzie's env, widened to E.
+  const handler: MiddlewareHandler<OptionalEnv<TUser>> = async (c, next) => {
     const result = await authenticate(c, config, cache)
 
     if (result.type === 'authenticated') {
@@ -299,4 +330,5 @@ export function optionalMiddleware<TUser extends object = Record<string, unknown
     // Always call next()
     await next()
   }
+  return handler as unknown as MiddlewareHandler<E>
 }
