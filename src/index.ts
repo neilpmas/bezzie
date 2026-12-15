@@ -172,6 +172,41 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
   scopes?: string[]
 
   /**
+   * Query parameters `/auth/login` passes through to the provider's
+   * authorization URL, by name. Only listed names pass; any other query
+   * parameter is ignored, as without this option. Values are passed as
+   * given (first value only, URL-encoded, at most 2048 characters) and
+   * validated by the provider. A parameter the provider's
+   * `authorization_endpoint` already carries is never overridden.
+   *
+   * For provider options such as Auth0's `screen_hint=signup`, or
+   * `prompt=login`/`prompt=select_account` and `login_hint`.
+   *
+   * Names are listed, not values: the values come from the browser, and a
+   * link anyone sends can set them. Listing `prompt` also allows
+   * `prompt=none`, which bezzie doesn't support (a provider error ends on
+   * `/auth/callback`'s error page). Bezzie doesn't check the result of
+   * parameters like `organization`, `connection`, `idp`, `kc_idp_hint`,
+   * `hd`, `acr_values` or `kc_action`: if you list one, check the matching
+   * claim in `mapClaims` or restrict it at the provider.
+   *
+   * Names are letters, digits, `_`, `.` and `-`, matched
+   * case-insensitively; listing one twice is an error. These can't be
+   * listed: `client_id`, `client_secret`, `redirect_uri`, `response_type`,
+   * `response_mode`, `scope`, `state`, `nonce`, `code_challenge`,
+   * `code_challenge_method`, `dpop_jkt`, `audience`, `resource`, `claims`,
+   * `authorization_details`, `include_granted_scopes`, `request`,
+   * `request_uri`, `registration`, `sessionToken`, `max_age`,
+   * `id_token_hint` and `returnTo`. `createBezzie()` throws a
+   * `ConfigError` for any of these.
+   *
+   * @example
+   * loginParams: ['screen_hint', 'prompt', 'login_hint']
+   * // GET /auth/login?screen_hint=signup → ...&screen_hint=signup
+   */
+  loginParams?: readonly string[]
+
+  /**
    * Buffer in seconds for refreshing the access token before it expires.
    * @default 60
    */
@@ -401,6 +436,76 @@ export interface Bezzie<TUser extends object = Record<string, unknown>> {
 }
 
 /**
+ * Authorization request parameters `loginParams` can't pass from the
+ * browser, stored lowercase and matched case-insensitively. They would
+ * change the client, the redirect, the PKCE, state or DPoP binding, how
+ * the response comes back, which tokens or claims are issued (`scope`,
+ * `audience`, `resource`, `claims`, `authorization_details`,
+ * `include_granted_scopes`), replace the request as a whole (`request`,
+ * `request_uri`, `registration`), sign the browser in with someone else's
+ * credential (Okta's `sessionToken`), or ask for checks bezzie doesn't make
+ * on the way back (`max_age`: `auth_time` isn't verified; `id_token_hint`:
+ * the browser never holds an ID token). `returnTo` is bezzie's own
+ * `/auth/login` parameter.
+ */
+const RESERVED_LOGIN_PARAMS = new Set([
+  'client_id',
+  'client_secret',
+  'redirect_uri',
+  'response_type',
+  'response_mode',
+  'scope',
+  'state',
+  'nonce',
+  'code_challenge',
+  'code_challenge_method',
+  'dpop_jkt',
+  'audience',
+  'resource',
+  'claims',
+  'authorization_details',
+  'include_granted_scopes',
+  'request',
+  'request_uri',
+  'registration',
+  'sessiontoken',
+  'max_age',
+  'id_token_hint',
+  'returnto',
+])
+
+const LOGIN_PARAM_NAME = /^[A-Za-z0-9_.-]+$/
+
+/**
+ * Checks `loginParams` and returns a frozen copy, so changing the caller's
+ * array afterwards can't add a name that skipped these checks.
+ */
+function validateLoginParams(names: unknown): readonly string[] {
+  if (!Array.isArray(names)) {
+    throw new ConfigError('config_invalid', 'Bezzie: loginParams must be an array of parameter names')
+  }
+  const seen = new Set<string>()
+  const copy: string[] = []
+  // An index loop, not for...of, so a hole in a sparse array is caught.
+  for (let i = 0; i < names.length; i++) {
+    const name: unknown = names[i]
+    if (typeof name !== 'string' || !LOGIN_PARAM_NAME.test(name)) {
+      throw new ConfigError('config_invalid', `Bezzie: loginParams has an invalid parameter name: ${JSON.stringify(name)}`)
+    }
+    const key = name.toLowerCase()
+    if (RESERVED_LOGIN_PARAMS.has(key)) {
+      throw new ConfigError('config_invalid', `Bezzie: loginParams can't include ${name}: bezzie sets or relies on it`)
+    }
+    if (seen.has(key)) {
+      throw new ConfigError('config_invalid', `Bezzie: loginParams lists ${name} twice (names are matched case-insensitively)`)
+    }
+    seen.add(key)
+    copy.push(name)
+  }
+  return Object.freeze(copy)
+}
+
+/**
  * Creates a new Bezzie instance.
  *
  * @param config Bezzie configuration
@@ -433,9 +538,11 @@ function createBezzie<TUser extends object = Record<string, unknown>>(
     }
   }
 
+  const loginParams = config.loginParams === undefined ? undefined : validateLoginParams(config.loginParams)
+
   // SessionAdapterFactory keeps its original constraint so existing custom factories still type-check.
   const adapter: SessionAdapter<TUser> = config.adapter<TUser & Record<string, unknown>>()
-  const resolvedConfig: ResolvedBezzieConfig<TUser> = { ...config, adapter }
+  const resolvedConfig: ResolvedBezzieConfig<TUser> = { ...config, adapter, loginParams }
 
   const cache = createDiscoveryCache()
   const router = authRoutes(resolvedConfig, cache)
