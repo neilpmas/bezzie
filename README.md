@@ -352,28 +352,37 @@ The `Content-Security-Policy` line merges `frame-ancestors 'none'` into whatever
 A consuming app that sets its own Content-Security-Policy needs to allow the OAuth redirect to the IdP — commonly `form-action`. Bezzie already knows the real endpoints from OIDC discovery, so it hands you the fragments to merge into your own policy rather than owning your CSP:
 
 ```typescript
-const contributions = await auth.cspContributions()
-// { 'form-action': ['https://tenant.auth0.com'], 'connect-src': [], 'frame-src': [] }
+import { buildCsp, createBezzie, DiscoveryError } from 'bezzie'
+
+const auth = createBezzie({ /* ... */ }) // once, not per request: it holds the discovery cache
+
+const policy = {
+  'default-src': ["'self'"],
+  'script-src': ["'self'"],
+  'connect-src': ["'self'"], // your app's own fetch/XHR calls
+  'form-action': ["'self'"], // same-origin forms, e.g. a Logout button posting to /auth/logout
+}
 
 app.use('*', async (c, next) => {
-  const csp: Record<string, string[]> = {
-    'default-src': ["'self'"],
-    'script-src': ["'self'"],
-    'connect-src': ["'self'"], // your app's own fetch/XHR calls
-    'form-action': ["'self'"], // same-origin forms, e.g. a Logout button posting to /auth/logout
+  let header: string
+  try {
+    // { 'form-action': ['https://tenant.auth0.com'], 'connect-src': [], 'frame-src': [] }
+    header = buildCsp(policy, await auth.cspContributions())
+    // default-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self' https://tenant.auth0.com
+  } catch (err) {
+    if (!(err instanceof DiscoveryError)) throw err
+    // IdP unreachable: sign-in can't work anyway, but the rest of the app can.
+    console.warn('CSP: no bezzie contributions:', err.message)
+    header = buildCsp(policy)
   }
-  // Union each directive. Don't spread `contributions` over your policy:
-  // bezzie's empty connect-src would replace yours.
-  for (const [directive, sources] of Object.entries(contributions)) {
-    csp[directive] = [...new Set([...(csp[directive] ?? []), ...sources])]
-  }
-  const header = Object.entries(csp)
-    .map(([directive, sources]) => `${directive} ${sources.join(' ')}`.trim())
-    .join('; ')
   c.header('Content-Security-Policy', header)
   await next()
 })
 ```
+
+`buildCsp(policy, contributions)` unions the sources per directive and removes duplicates, keeping your directive order; `contributions` is optional. An empty contribution never adds or replaces anything, so bezzie's empty `connect-src` leaves yours alone (spreading `contributions` over your policy would wipe it). Empty-string sources are skipped, and a directive with no sources is kept as a bare name (`'upgrade-insecure-requests': []`). `'none'` is dropped from any directive that has other sources. It throws a `TypeError` for a value that isn't an array of strings, a source containing whitespace, `;`, `,`, control or non-ASCII characters, an invalid directive name, or two directives whose names differ only in case (browsers would ignore the second). The `CspPolicy` type describes the policy argument.
+
+`cspContributions()` uses the instance's OIDC discovery cache, which lasts an hour per isolate: most requests make no call to the IdP, but the first request on a new isolate, and the first after the hour, wait for discovery. If discovery fails it throws a `DiscoveryError`; catch it as above rather than failing every page.
 
 `connect-src` and `frame-src` come back empty — in a correct BFF setup, browser-side code never talks to the IdP directly (the token exchange happens server-side, in `/callback`), so there's nothing to add there by default.
 
