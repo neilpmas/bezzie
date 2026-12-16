@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.7.0](https://github.com/neilpmas/bezzie/compare/v1.6.0...v1.7.0) (2026-12-16)
+
+
+### Features
+
+* **callback:** clean up on provider errors, redirect prompt=none ([d032a0e](https://github.com/neilpmas/bezzie/commit/d032a0e383c67f9a7d2aa34c3c34090072665e19))
+
+
+### Bug Fixes
+
+* discovery through an IdP outage; /callback error handling and prompt=none ([8a2a01b](https://github.com/neilpmas/bezzie/commit/8a2a01b083013caa831993e1e870e5c6e7311ef6))
+* **discovery:** share one fetch, keep the last good document ([c3fee74](https://github.com/neilpmas/bezzie/commit/c3fee74e28804f8625f345564387626621774aa8))
+
 ## [1.6.0](https://github.com/neilpmas/bezzie/compare/v1.5.0...v1.6.0) (2026-12-16)
 
 
