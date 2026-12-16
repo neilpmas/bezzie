@@ -184,7 +184,8 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
    * parameter is ignored, as without this option. Values are passed as
    * given (first value only, URL-encoded, at most 2048 characters) and
    * validated by the provider. A parameter the provider's
-   * `authorization_endpoint` already carries is never overridden.
+   * `authorization_endpoint` already carries is never overridden, whatever
+   * its case.
    *
    * For provider options such as Auth0's `screen_hint=signup`, or
    * `prompt=login`/`prompt=select_account` and `login_hint`.
@@ -199,9 +200,7 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
    *
    * Names are letters, digits, `_`, `.` and `-`. The `/auth/login` query
    * must use the name exactly as listed; the reserved-name check ignores
-   * case, and listing one twice (in any case) is an error. A parameter
-   * already on the provider's authorization URL is never overridden,
-   * whatever its case. These can't be
+   * case, and listing one twice (in any case) is an error. These can't be
    * listed: `client_id`, `client_secret`, `redirect_uri`, `response_type`,
    * `response_mode`, `scope`, `state`, `nonce`, `code_challenge`,
    * `code_challenge_method`, `dpop_jkt`, `audience`, `resource`, `claims`,

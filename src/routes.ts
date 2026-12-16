@@ -122,6 +122,12 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
     if (!as.authorization_endpoint) {
       return c.text('Missing authorization_endpoint', 500)
     }
+    let authorizationUrl: URL
+    try {
+      authorizationUrl = new URL(as.authorization_endpoint)
+    } catch {
+      return c.text('Invalid authorization_endpoint', 500)
+    }
 
     const code_verifier = oauth.generateRandomCodeVerifier()
     const code_challenge = await oauth.calculatePKCECodeChallenge(code_verifier)
@@ -151,7 +157,6 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
       maxAge: 600,
     })
 
-    const authorizationUrl = new URL(as.authorization_endpoint)
     authorizationUrl.searchParams.set('client_id', config.clientId)
     authorizationUrl.searchParams.set('response_type', 'code')
     authorizationUrl.searchParams.set('redirect_uri', `${config.baseUrl}${config.routes?.callback ?? '/auth/callback'}`)

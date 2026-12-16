@@ -5,6 +5,7 @@ import * as oauth from 'oauth4webapi'
 import { getAuthorizationServer, type DiscoveryCache } from './discovery'
 import type { Session, SessionAdapter } from './session'
 import type { ResolvedBezzieConfig } from './index'
+import { DiscoveryError } from './errors'
 
 /**
  * Hono context variables provided by Bezzie middleware.
@@ -114,6 +115,7 @@ async function findConcurrentlyRefreshedSession<TUser extends object>(
 }
 
 let warnedJwtValidationFallback = false
+let warnedJwtDiscoveryFallback = false
 
 async function authenticate<TUser extends object = Record<string, unknown>>(
   c: Context,
@@ -262,7 +264,17 @@ async function authenticate<TUser extends object = Record<string, unknown>>(
       // This allows Bezzie to work with providers that issue opaque access tokens
       // or if the JWT is not verifiable for some reason, but we still have a valid session.
       // Logged once per isolate: with opaque tokens this fails on every request.
-      if (!warnedJwtValidationFallback) {
+      // A discovery failure has its own flag, so an IdP blip on an isolate's
+      // first request can't silence a real validation failure later.
+      if (err instanceof DiscoveryError) {
+        if (!warnedJwtDiscoveryFallback) {
+          warnedJwtDiscoveryFallback = true
+          console.warn(
+            'Bezzie: OIDC discovery failed, skipping the JWT access token check (falling back to session trust; further failures are not logged):',
+            err.message
+          )
+        }
+      } else if (!warnedJwtValidationFallback) {
         warnedJwtValidationFallback = true
         console.warn(
           'Bezzie: JWT access token validation failed (falling back to session trust; further failures are not logged):',

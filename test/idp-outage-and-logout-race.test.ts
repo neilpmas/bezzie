@@ -50,10 +50,14 @@ function idpDown() {
   vi.mocked(oauth.discoveryRequest).mockRejectedValue(new TypeError('fetch failed'))
 }
 
+let warn: ReturnType<typeof vi.spyOn>
+const warnings = () => warn.mock.calls.flat().join(' ')
+
 beforeEach(() => {
+  vi.restoreAllMocks()
   vi.clearAllMocks()
   vi.spyOn(console, 'error').mockImplementation(() => {})
-  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 
 describe('IdP unreachable', () => {
@@ -107,6 +111,22 @@ describe('IdP unreachable', () => {
     const res = await app.request('/api/me', { headers: cookie })
     expect(res.status).toBe(200)
     expect(oauth.validateJwtAccessToken).not.toHaveBeenCalled()
+    expect(warnings()).toContain('OIDC discovery failed, skipping the JWT access token check')
+  })
+
+  // The JWT fallback warning is logged once per isolate. A discovery failure
+  // (the test above, same module) must not use it up, or a real validation
+  // failure after the IdP recovers would never be logged.
+  it('a discovery failure in the JWT check does not silence a later validation failure', async () => {
+    vi.mocked(oauth.discoveryRequest).mockResolvedValue({} as Response)
+    vi.mocked(oauth.processDiscoveryResponse).mockResolvedValue({ issuer, jwks_uri: `${issuer}/jwks` } as oauth.AuthorizationServer)
+    vi.mocked(oauth.validateJwtAccessToken).mockRejectedValue(new Error('unexpected JWT "aud" (audience) claim value'))
+    const { adapter, app } = setup({ audience: 'https://api.test.com' })
+    await adapter.set('session:s1', session(), 3600)
+
+    const res = await app.request('/api/me', { headers: cookie })
+    expect(res.status).toBe(200)
+    expect(warnings()).toContain('JWT access token validation failed')
   })
 
   it('/auth/login is a 502 and writes no PKCE state or cookie', async () => {
@@ -117,6 +137,19 @@ describe('IdP unreachable', () => {
     const res = await app.request('/auth/login')
     expect(res.status).toBe(502)
     expect(await res.text()).toBe('Authentication provider unavailable')
+    expect(setSpy).not.toHaveBeenCalled()
+    expect(res.headers.get('Set-Cookie')).toBeNull()
+  })
+
+  it('/auth/login with an unparseable authorization_endpoint writes no PKCE state or cookie', async () => {
+    vi.mocked(oauth.discoveryRequest).mockResolvedValue({} as Response)
+    vi.mocked(oauth.processDiscoveryResponse).mockResolvedValue({ issuer, authorization_endpoint: 'not a url' } as oauth.AuthorizationServer)
+    const { adapter, app } = setup()
+    const setSpy = vi.spyOn(adapter, 'set')
+
+    const res = await app.request('/auth/login')
+    expect(res.status).toBe(500)
+    expect(await res.text()).toBe('Invalid authorization_endpoint')
     expect(setSpy).not.toHaveBeenCalled()
     expect(res.headers.get('Set-Cookie')).toBeNull()
   })

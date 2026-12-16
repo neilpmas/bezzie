@@ -74,7 +74,7 @@ Source: [github.com/neilpmas/bezzie-demo](https://github.com/neilpmas/bezzie-dem
 
 There's no open source library for this specific combination (BFF OAuth on Cloudflare Workers). The closest alternatives are Duende BFF (.NET) and `@auth0/nextjs-auth0` — both tied to specific frameworks and neither running at the edge.
 
-Your frontend can be any SPA. The BFF layer is a Hono app (`hono` is a required peer dependency). Bezzie is Workers-native and ships with adapters for Cloudflare KV, Redis (including Upstash), and in-memory storage. It is only tested on Cloudflare Workers; it should run on Node and Bun, but that isn't tested.
+Your frontend can be any SPA. The BFF layer is a Hono app (`hono` 4.13.16 or later is a required peer dependency). Bezzie is Workers-native and ships with adapters for Cloudflare KV, Redis (including Upstash), and in-memory storage. It is only tested on Cloudflare Workers; it should run on Node and Bun, but that isn't tested.
 
 ---
 
@@ -358,7 +358,7 @@ const auth = createBezzie({
 app.route('/', auth.routes())
 ```
 
-Mounted at the root, the router's security headers (`Cache-Control: no-store`, `X-Frame-Options: DENY`, `frame-ancestors 'none'`; see [Response headers](#response-headers)) also apply to app routes registered after it, so register your own routes first.
+Mounted at the root, the router's security headers (`Cache-Control: no-store`, `X-Frame-Options: DENY`, `frame-ancestors 'none'`; see [Response headers](#response-headers)) also apply to app routes registered after it, so register your own routes first. The exception is a catch-all such as an SPA fallback (`app.get('*', …)`): registered first, it would answer `/auth/*` before bezzie, so register it after `auth.routes()`, where it gets those headers too.
 
 ---
 
