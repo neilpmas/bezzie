@@ -54,12 +54,22 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
     c.res.headers.set('X-Content-Type-Options', 'nosniff')
     c.res.headers.set('X-Frame-Options', 'DENY')
 
-    const directives = (c.res.headers.get('Content-Security-Policy') ?? '')
-      .split(';')
-      .map((directive) => directive.trim())
-      .filter((directive) => directive.length > 0 && !directive.toLowerCase().startsWith('frame-ancestors'))
-    directives.push("frame-ancestors 'none'")
-    c.res.headers.set('Content-Security-Policy', directives.join('; '))
+    // Several CSP headers read back as one value joined by ", " (a comma can't
+    // appear inside a policy). Each is enforced on its own, so force
+    // frame-ancestors 'none' into every one rather than treat the joined
+    // value as a single policy, which would lose the later ones.
+    const policies = (c.res.headers.get('Content-Security-Policy') ?? '')
+      .split(',')
+      .map((policy) =>
+        policy
+          .split(';')
+          .map((directive) => directive.trim())
+          .filter((directive) => directive.length > 0 && !/^frame-ancestors(?:\s|$)/i.test(directive))
+      )
+      .filter((directives) => directives.length > 0)
+    if (policies.length === 0) policies.push([])
+    for (const directives of policies) directives.push("frame-ancestors 'none'")
+    c.res.headers.set('Content-Security-Policy', policies.map((directives) => directives.join('; ')).join(', '))
   })
 
   // Flood and quota protection (not brute-force protection — see README
@@ -99,6 +109,20 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
   }
 
   router.get(config.routes?.login ?? '/login', async (c) => {
+    // Discover first: if the provider is unreachable there is nothing to
+    // redirect to, so don't write PKCE state or set a cookie for a login that
+    // can't start. A 502, like /callback and /logout, not an unhandled throw.
+    let as: oauth.AuthorizationServer
+    try {
+      as = await getAuthorizationServer(config, cache)
+    } catch (err) {
+      console.error('Bezzie: OIDC discovery failed during login:', err instanceof Error ? err.message : String(err))
+      return c.text('Authentication provider unavailable', 502)
+    }
+    if (!as.authorization_endpoint) {
+      return c.text('Missing authorization_endpoint', 500)
+    }
+
     const code_verifier = oauth.generateRandomCodeVerifier()
     const code_challenge = await oauth.calculatePKCECodeChallenge(code_verifier)
     // oauth.generateRandomState() uses crypto.getRandomValues — cryptographically random,
@@ -127,11 +151,6 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
       maxAge: 600,
     })
 
-    const as = await getAuthorizationServer(config, cache)
-    if (!as.authorization_endpoint) {
-      return c.text('Missing authorization_endpoint', 500)
-    }
-
     const authorizationUrl = new URL(as.authorization_endpoint)
     authorizationUrl.searchParams.set('client_id', config.clientId)
     authorizationUrl.searchParams.set('response_type', 'code')
@@ -147,12 +166,15 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
     // Pass through only the query parameters the app listed. createBezzie()
     // has already rejected any that bezzie sets, so none can override them.
     // Never override a parameter the provider's authorization_endpoint
-    // already carries, and drop over-long values rather than build a
+    // already carries (compared case-insensitively, as some providers read
+    // query names that way), and drop over-long values rather than build a
     // redirect proxies or the provider may refuse.
-    const endpointParams = new URL(as.authorization_endpoint).searchParams
+    const endpointParamNames = new Set(
+      Array.from(new URL(as.authorization_endpoint).searchParams.keys(), (key) => key.toLowerCase())
+    )
     for (const name of config.loginParams ?? []) {
       const value = c.req.query(name)
-      if (value !== undefined && value.length <= MAX_LOGIN_PARAM_LENGTH && !endpointParams.has(name)) {
+      if (value !== undefined && value.length <= MAX_LOGIN_PARAM_LENGTH && !endpointParamNames.has(name.toLowerCase())) {
         authorizationUrl.searchParams.set(name, value)
       }
     }
@@ -263,10 +285,17 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
       })
     } catch (err) {
       if (err instanceof oauth.ResponseBodyError) {
-        console.error('Bezzie: OAuth 2.0 token exchange error:', err)
+        // Log only the OAuth error code and message: the error object's
+        // `cause` can carry the whole token response.
+        console.error('Bezzie: OAuth 2.0 token exchange error:', err.error, err.message)
         return c.text('OAuth 2.0 error', 400)
       }
-      console.error('Bezzie: processAuthorizationCodeResponse failed (possible nonce mismatch):', err)
+      // Message only: oauth4webapi puts the token response, or the ID token's
+      // claims and the expected nonce, in the error's `cause`.
+      console.error(
+        'Bezzie: processAuthorizationCodeResponse failed (possible nonce mismatch):',
+        err instanceof Error ? err.message : String(err)
+      )
       return c.text('Invalid ID token', 400)
     }
 

@@ -203,6 +203,24 @@ describe('loginParams (#303)', () => {
     expect(url.searchParams.get('prompt')).toBe('login')
   })
 
+  it('never adds a parameter the authorization endpoint already has in another case', async () => {
+    vi.mocked(oauth.processDiscoveryResponse).mockResolvedValue({
+      issuer,
+      authorization_endpoint: `${issuer}/authorize?p=b2c_signin`,
+    } as oauth.AuthorizationServer)
+    const { app } = setup({ loginParams: ['P'] })
+    const url = await authorizationUrl(app, '?P=b2c_admin')
+    expect(url.searchParams.getAll('p')).toEqual(['b2c_signin'])
+    expect(url.searchParams.has('P')).toBe(false)
+  })
+
+  it('matches the browser query by the exact name listed', async () => {
+    const { app } = setup({ loginParams: ['screen_hint'] })
+    const url = await authorizationUrl(app, '?SCREEN_HINT=signup')
+    expect(url.searchParams.has('screen_hint')).toBe(false)
+    expect(url.searchParams.has('SCREEN_HINT')).toBe(false)
+  })
+
   it('works on a custom login path', async () => {
     const { app } = setup({ loginParams: ['screen_hint'], routes: { login: '/signin' } })
     const res = await app.request('/signin?screen_hint=signup')

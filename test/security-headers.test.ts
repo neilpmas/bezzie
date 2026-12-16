@@ -171,6 +171,39 @@ describe('Security headers on auth routes', () => {
     expect(csp).toContain("frame-ancestors 'none'")
     expect(csp).not.toContain("frame-ancestors 'self'")
   })
+
+  // Several CSP headers read back as one value joined by ", ". Each is its
+  // own policy, so splitting only on ";" used to swallow the second policy
+  // into the first one's frame-ancestors directive and drop it.
+  it('keeps every policy when the app set more than one CSP header', async () => {
+    const outerApp = new Hono()
+    outerApp.use('*', async (c, next) => {
+      c.header('Content-Security-Policy', "default-src 'self'; frame-ancestors https://partner.example")
+      c.header('Content-Security-Policy', "script-src 'nonce-abc'; object-src 'none'", { append: true })
+      await next()
+    })
+    outerApp.route('/auth', app)
+
+    const res = await outerApp.request('/auth/callback?error=access_denied')
+    expect(res.headers.get('Content-Security-Policy')).toBe(
+      "default-src 'self'; frame-ancestors 'none', script-src 'nonce-abc'; object-src 'none'; frame-ancestors 'none'"
+    )
+  })
+
+  it('replaces frame-ancestors in every policy, whatever its case', async () => {
+    const outerApp = new Hono()
+    outerApp.use('*', async (c, next) => {
+      c.header('Content-Security-Policy', "default-src 'self'")
+      c.header('Content-Security-Policy', 'Frame-Ancestors https://evil.example', { append: true })
+      await next()
+    })
+    outerApp.route('/auth', app)
+
+    const res = await outerApp.request('/auth/callback?error=access_denied')
+    const csp = res.headers.get('Content-Security-Policy')!
+    expect(csp).not.toMatch(/evil/)
+    expect(csp).toBe("default-src 'self'; frame-ancestors 'none'")
+  })
 })
 
 // #252: an unmatched /auth/* path falls through to the app's own handler. On
