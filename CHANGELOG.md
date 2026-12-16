@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.6.0](https://github.com/neilpmas/bezzie/compare/v1.5.0...v1.6.0) (2026-12-16)
+
+
+### Features
+
+* add buildCsp() to merge cspContributions() into the app's policy ([3228d87](https://github.com/neilpmas/bezzie/commit/3228d87d5b35d90fcad60b6cd1c2852b1e0d19eb))
+* add buildCsp() to merge cspContributions() into the app's policy ([df0ae6d](https://github.com/neilpmas/bezzie/commit/df0ae6d926f342b22b71dd9fcfe433fc5d3443ea)), refs [#305](https://github.com/neilpmas/bezzie/issues/305)
+* make middleware() generic over the app's Hono env ([cbd4f23](https://github.com/neilpmas/bezzie/commit/cbd4f23c083636f3330fbe6672c2079242433f3b))
+* make middleware() generic over the app's Hono env ([e2bd03c](https://github.com/neilpmas/bezzie/commit/e2bd03cda87fdbef222243290cbf545cf13cb81e)), refs [#304](https://github.com/neilpmas/bezzie/issues/304)
+* pass chosen authorization parameters through /auth/login ([e264bcc](https://github.com/neilpmas/bezzie/commit/e264bcc68af0dee803b328edfe2d72fee76de459))
+* pass chosen authorization parameters through /auth/login ([1ae890b](https://github.com/neilpmas/bezzie/commit/1ae890b4ed74e275074d2190656ce7326a681c5b)), refs [#303](https://github.com/neilpmas/bezzie/issues/303)
+
+
+### Bug Fixes
+
+* address review of generic middleware env ([a3271d8](https://github.com/neilpmas/bezzie/commit/a3271d8dd11f60d66e7ffcba5bc9357563045b4b))
+* **deps:** require hono ^4.13.16 ([a911279](https://github.com/neilpmas/bezzie/commit/a911279dfd09a7204f9f5299023b41bb65dbbcc6))
+* keep the JWT-check warning for real failures; parse authorization_endpoint before any write ([cfa90f6](https://github.com/neilpmas/bezzie/commit/cfa90f60d21becf3af3d71f6fadf7af97c2ff5fe))
+* **middleware:** keep sessions working during IdP outages; don't revive ended sessions ([85fcfd6](https://github.com/neilpmas/bezzie/commit/85fcfd6a5c604fe84fc07d7d3684afa16b6e189a))
+* pre-1.6.0 review fixes (IdP outage, refresh vs logout, log hygiene, hono floor) ([f63ec0e](https://github.com/neilpmas/bezzie/commit/f63ec0e09f007d347238cc816ee74b4d503a5cda))
+* **redis:** accept clients that return already-parsed values ([67fe5d8](https://github.com/neilpmas/bezzie/commit/67fe5d8b0056119809d071c182e23e0265c0ce0b))
+* **routes:** no tokens in callback logs, per-policy CSP merge, discover before /login state ([1c2cab0](https://github.com/neilpmas/bezzie/commit/1c2cab05b72a7eeb21924236dedb9f5c710e7229))
+* tighten loginParams after review ([f344a56](https://github.com/neilpmas/bezzie/commit/f344a56397d79df5d49ae27e2943fd6eb904cd2c))
+
 ## [1.5.0](https://github.com/neilpmas/bezzie/compare/v1.4.2...v1.5.0) (2026-11-13)
 
 
