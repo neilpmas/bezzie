@@ -63,6 +63,8 @@ The core invariant: **access tokens and refresh tokens never leave the Worker**.
 
 **IdP unreachable.** OIDC discovery is fetched only when a request has to talk to the IdP (a refresh, or the diagnostic JWT check), so a session whose access token is still valid keeps working during an IdP outage. A refresh that can't reach the IdP fails that request and keeps the session, as above.
 
+The discovery document is cached per instance for an hour, and concurrent requests share one fetch. If a refresh fails, the last good document stays in use for up to a day past its hour, and no new fetch is tried for 30 seconds, so an outage costs one 5-second timeout per isolate every 30 seconds rather than one per request. A document can be at most a day stale this way; endpoints and the JWKS URI rarely change, and the JWKS itself is fetched and cached separately.
+
 ### Expired access token with no refresh token
 **Failure:** A provider that issues no refresh token (for example `offline_access` was not granted) would otherwise leave the session "authenticated" with a dead access token until its KV TTL.
 
@@ -71,7 +73,7 @@ The core invariant: **access tokens and refresh tokens never leave the Worker**.
 ### PKCE state key collisions
 **Attack:** KV key collisions between session keys and PKCE state keys cause session data to be misinterpreted.
 
-**Mitigation:** All KV keys are namespaced by type: `session:`, `pkce:`, `discovery:`.
+**Mitigation:** All KV keys are namespaced by type: `session:`, `pkce:`, `ratelimit:`. The discovery document is cached in memory, not in KV.
 
 ### Slow IdP / request timeout
 **Attack:** A slow or unresponsive IdP hangs Worker requests indefinitely.

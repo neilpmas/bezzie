@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createBezzie, MemoryAdapter, type PKCEState } from '../src'
-import { adapterFactory } from './helpers'
-import type { DiscoveryCache } from '../src/discovery'
+import { adapterFactory, resetDiscoveryCache } from './helpers'
 import * as oauth from 'oauth4webapi'
 import { Hono } from 'hono'
 
@@ -40,8 +39,7 @@ describe('Custom Routes', () => {
   const app = auth.routes()
 
   beforeEach(() => {
-    ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-    ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+    resetDiscoveryCache(auth)
     vi.clearAllMocks()
   })
 

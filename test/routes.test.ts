@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { createBezzie, MemoryAdapter, type PKCEState, type Session } from '../src'
-import { adapterFactory } from './helpers'
-import type { DiscoveryCache } from '../src/discovery'
+import { adapterFactory, resetDiscoveryCache } from './helpers'
 import * as oauth from 'oauth4webapi'
 
 // Mock oauth4webapi
@@ -36,8 +35,7 @@ describe('OAuth Routes', () => {
 
   describe('GET /login', () => {
     it('redirects to the provider authorization URL', async () => {
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+      resetDiscoveryCache(auth)
       const mockAs = {
         issuer: config.issuer,
         authorization_endpoint: `${config.issuer}/authorize`,
@@ -63,8 +61,7 @@ describe('OAuth Routes', () => {
     })
 
     it('stores PKCE state in adapter', async () => {
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+      resetDiscoveryCache(auth)
       const mockAs = {
         issuer: config.issuer,
         authorization_endpoint: `${config.issuer}/authorize`,
@@ -84,8 +81,7 @@ describe('OAuth Routes', () => {
     })
 
     it('stores returnTo in PKCE state if provided', async () => {
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+      resetDiscoveryCache(auth)
       const mockAs = {
         issuer: config.issuer,
         authorization_endpoint: `${config.issuer}/authorize`,
@@ -109,8 +105,7 @@ describe('OAuth Routes', () => {
       ['an absolute URL', 'https://evil.com'],
       ['an oversized value', '/' + 'a'.repeat(4096)],
     ])('does not store a returnTo containing %s', async (_label, unsafe) => {
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+      resetDiscoveryCache(auth)
       const mockAs = {
         issuer: config.issuer,
         authorization_endpoint: `${config.issuer}/authorize`,
@@ -129,8 +124,7 @@ describe('OAuth Routes', () => {
     })
 
     it('sets CSRF cookie with SameSite=Lax', async () => {
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+      resetDiscoveryCache(auth)
       const mockAs = {
         issuer: config.issuer,
         authorization_endpoint: `${config.issuer}/authorize`,
@@ -917,8 +911,7 @@ describe('OAuth Routes', () => {
 
   describe('POST /logout', () => {
     it('redirects to / if no logout URL can be determined', async () => {
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+      resetDiscoveryCache(auth)
       const mockAs = { issuer: config.issuer }
       vi.mocked(oauth.discoveryRequest).mockResolvedValue({} as unknown as Response)
       // noinspection JSVoidFunctionReturnValueUsed
@@ -983,8 +976,7 @@ describe('OAuth Routes', () => {
     })
 
     it('redirects to OIDC end_session_endpoint if available', async () => {
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+      resetDiscoveryCache(auth)
 
       const mockAs = {
         issuer: config.issuer,
@@ -1007,8 +999,7 @@ describe('OAuth Routes', () => {
     })
 
     it('with valid session cookie - deletes session from adapter, clears cookie, and adds id_token_hint', async () => {
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+      resetDiscoveryCache(auth)
       const sessionId = 'test-session-id'
       const idToken = 'mock-id-token'
       await adapter.set(
@@ -1060,8 +1051,7 @@ describe('OAuth Routes', () => {
       expect(await adapter.get(`session:${sessionId}`)).toBeNull()
     })
     it('calls onLogout hook after logout with correct context', async () => {
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+      resetDiscoveryCache(auth)
 
       const onLogout = vi.fn()
       const localAdapter = new MemoryAdapter()
@@ -1103,8 +1093,7 @@ describe('OAuth Routes', () => {
     })
 
     it('onLogout throwing routes to onError, logout still succeeds', async () => {
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+      resetDiscoveryCache(auth)
 
       const hookErr = new Error('onLogout failed')
       const onLogout = vi.fn().mockRejectedValue(hookErr)
@@ -1200,8 +1189,7 @@ describe('OAuth Routes', () => {
     const insecureApp = insecureAuth.routes()
 
     it('login sets PKCE cookie without __Host- prefix and without Secure flag', async () => {
-      ;(insecureAuth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-      ;(insecureAuth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+      resetDiscoveryCache(insecureAuth)
       const mockAs = {
         issuer: config.issuer,
         authorization_endpoint: `${config.issuer}/authorize`,
@@ -1219,8 +1207,7 @@ describe('OAuth Routes', () => {
     })
 
     it('callback sets session cookie without __Host- prefix and without Secure flag', async () => {
-      ;(insecureAuth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-      ;(insecureAuth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+      resetDiscoveryCache(insecureAuth)
 
       const state = 'insecure-test-state'
       const code = 'insecure-test-code'
@@ -1262,8 +1249,7 @@ describe('OAuth Routes', () => {
     })
 
     it('callback reads the unprefixed PKCE cookie correctly (CSRF validation works)', async () => {
-      ;(insecureAuth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-      ;(insecureAuth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+      resetDiscoveryCache(insecureAuth)
 
       const state = 'insecure-csrf-state'
       const csrfToken = 'insecure-csrf-token-2'
@@ -1300,8 +1286,7 @@ describe('OAuth Routes', () => {
     })
 
     it('default behaviour unchanged — secureCookies defaults to true with __Host- prefix and Secure flag', async () => {
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-      ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+      resetDiscoveryCache(auth)
       const mockAs = {
         issuer: config.issuer,
         authorization_endpoint: `${config.issuer}/authorize`,

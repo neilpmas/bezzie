@@ -192,8 +192,11 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
    *
    * Names are listed, not values: the values come from the browser, and a
    * link anyone sends can set them. Listing `prompt` also allows
-   * `prompt=none`, which bezzie doesn't support (a provider error ends on
-   * `/auth/callback`'s error page). Bezzie doesn't check the result of
+   * `prompt=none`, a silent login: if the provider answers
+   * `login_required`, `interaction_required`, `consent_required` or
+   * `account_selection_required`, `/auth/callback` redirects to the
+   * login's `returnTo` (or `defaultReturnTo`) with `auth_error=<code>`;
+   * other provider errors end on its error page. Bezzie doesn't check the result of
    * parameters like `organization`, `connection`, `idp`, `kc_idp_hint`,
    * `hd`, `acr_values` or `kc_action`: if you list one, check the matching
    * claim in `mapClaims` or restrict it at the provider.
@@ -415,7 +418,14 @@ export interface Bezzie<TUser extends object = Record<string, unknown>> {
   /**
    * Returns the CSP directive fragments (origins keyed by directive) that
    * bezzie's OAuth flow needs, derived from OIDC discovery. Merge these into
-   * your app's own Content-Security-Policy. See {@link CspContributions}.
+   * your app's own Content-Security-Policy with {@link buildCsp}. See
+   * {@link CspContributions}.
+   *
+   * Uses the instance's discovery cache (an hour; the last good document is
+   * kept for up to a day if a refresh fails). Throws `DiscoveryError` only
+   * when there is no usable document (none fetched yet, as on a new isolate
+   * during an outage, or the last one more than a day past its hour): catch
+   * it and serve your own policy.
    */
   cspContributions: () => Promise<CspContributions>
 
