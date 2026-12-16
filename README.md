@@ -74,7 +74,7 @@ Source: [github.com/neilpmas/bezzie-demo](https://github.com/neilpmas/bezzie-dem
 
 There's no open source library for this specific combination (BFF OAuth on Cloudflare Workers). The closest alternatives are Duende BFF (.NET) and `@auth0/nextjs-auth0` — both tied to specific frameworks and neither running at the edge.
 
-Your frontend can be any SPA. The BFF layer is a Hono app (`hono` is a required peer dependency). Bezzie is Workers-native and ships with adapters for Cloudflare KV, Redis (including Upstash), and in-memory storage. It is only tested on Cloudflare Workers; it should run on Node and Bun, but that isn't tested.
+Your frontend can be any SPA. The BFF layer is a Hono app (`hono` 4.13.16 or later is a required peer dependency). Bezzie is Workers-native and ships with adapters for Cloudflare KV, Redis (including Upstash), and in-memory storage. It is only tested on Cloudflare Workers; it should run on Node and Bun, but that isn't tested.
 
 ---
 
@@ -126,7 +126,7 @@ const auth = createBezzie({
 <a href="/auth/login?prompt=select_account">Switch account</a>
 ```
 
-Values are passed as given (the first one, if repeated, up to 2048 characters) and checked by the provider; `returnTo` works as before. A parameter already on the provider's authorization URL is never overridden. Names are letters, digits, `_`, `.` and `-`, matched case-insensitively.
+Values are passed as given (the first one, if repeated, up to 2048 characters) and checked by the provider; `returnTo` works as before. A parameter already on the provider's authorization URL is never overridden, whatever its case. Names are letters, digits, `_`, `.` and `-`. The query on `/auth/login` must use the name exactly as listed; the reserved-name and duplicate checks ignore case.
 
 **You list names, not values.** The values come from the browser, and anyone can send a link that sets them. So:
 - Listing `prompt` also allows `prompt=none`, which bezzie doesn't support: if the user isn't signed in at the provider, they land on `/auth/callback`'s error page.
@@ -204,20 +204,30 @@ The env must include bezzie's variables with bezzie's types: `AuthenticatedVaria
 The `accessToken` on the context is intended for the app to forward to an upstream service (e.g., a Spring Boot API or any other microservice), since Bezzie doesn't mutate request headers directly.
 
 ```typescript
+// Headers the upstream may see. Never forward the browser's Cookie (it holds
+// the session ID), Host, or an Authorization header the browser sent.
+const FORWARDED_HEADERS = ['accept', 'accept-language', 'content-type']
+
 app.all('/api/proxy/*', async (c) => {
   const url = new URL(c.req.url)
   const target = `https://api.upstream.com${url.pathname}${url.search}`
-  
+
+  const headers = new Headers()
+  for (const name of FORWARDED_HEADERS) {
+    const value = c.req.header(name)
+    if (value) headers.set(name, value)
+  }
+  headers.set('authorization', `Bearer ${c.var.accessToken}`)
+
   return fetch(target, {
     method: c.req.method,
-    headers: {
-      ...c.req.header(),
-      'Authorization': `Bearer ${c.var.accessToken}`
-    },
-    body: c.req.raw.body
+    headers,
+    body: c.req.raw.body,
   })
 })
 ```
+
+Build the upstream request from a list of headers you choose rather than copying the browser's. Copying them all would send the session cookie to the upstream service.
 
 ---
 
@@ -300,9 +310,9 @@ adapter: redisAdapter(new Redis({
 ### Memory
 Useful for local development and testing. Do not use in production.
 ```typescript
-import { MemoryAdapter } from 'bezzie'
+import { memoryAdapter } from 'bezzie'
 // ...
-adapter: new MemoryAdapter()
+adapter: memoryAdapter()
 ```
 
 ---
@@ -319,7 +329,7 @@ adapter: new MemoryAdapter()
 | `audience` | `string` | — | API audience identifier |
 | `scopes` | `string[]` | `['openid', 'profile', 'email', 'offline_access']` | OAuth scopes to request. Replaces the default list entirely. |
 | `loginParams` | `string[]` | — | Query parameters `/auth/login` passes through to the authorization URL, e.g. `['screen_hint', 'prompt', 'login_hint']`. See [Passing Parameters to the Provider](#passing-parameters-to-the-provider). |
-| `routes` | `object` | `{ login: '/login', callback: '/callback', logout: '/logout' }` | Custom route paths for auth routes |
+| `routes` | `object` | `{ login: '/login', callback: '/callback', logout: '/logout' }` | Custom route paths for auth routes. See [Custom route paths](#custom-route-paths) before changing them |
 | `cookieName` | `string` | `'__Host-session'` | Name of the session cookie |
 | `secureCookies` | `boolean` | `true` | When `false`, drops the `Secure` flag and `__Host-` prefix from all cookies — for plain-HTTP localhost development. Never disable in production. |
 | `defaultReturnTo` | `string` | `'/'` | Post-login redirect when no `?returnTo` query param is given. Must be a relative path. |
@@ -333,6 +343,22 @@ adapter: new MemoryAdapter()
 | `onLogout` | `(ctx) => void` | — | Called after the session is deleted, by `/auth/logout` or `auth.endSession()`. Errors routed to `onError`. |
 | `onError` | `(err, ctx) => void` | `console.error` | Handler for non-fatal hook errors |
 | `rateLimit` | `object` | `{ enabled: true, limit: 10, windowSeconds: 120, trustProxyHeaders: false }` (+ optional `store`) | Flood/quota protection on `/login` and `/callback`. See [Security](#security). |
+
+### Custom route paths
+
+`routes` sets the paths inside `auth.routes()`, but bezzie also uses two of them as full URLs: `baseUrl + routes.callback` is the `redirect_uri` sent to the provider, and `routes.login` is where `auth.middleware()` redirects a session past its 90-day limit. With the usual `app.route('/auth', auth.routes())` mount these don't line up: `routes: { callback: '/cb' }` listens at `/auth/cb` but sends `redirect_uri=https://app.example.com/cb`.
+
+So either keep the default routes under `/auth`, or mount the router at the root and give each path in full:
+
+```typescript
+const auth = createBezzie({
+  // ...
+  routes: { login: '/auth/signin', callback: '/auth/cb', logout: '/auth/signout' },
+})
+app.route('/', auth.routes())
+```
+
+Mounted at the root, the router's security headers (`Cache-Control: no-store`, `X-Frame-Options: DENY`, `frame-ancestors 'none'`; see [Response headers](#response-headers)) also apply to app routes registered after it, so register your own routes first. The exception is a catch-all such as an SPA fallback (`app.get('*', …)`): registered first, it would answer `/auth/*` before bezzie, so register it after `auth.routes()`, where it gets those headers too.
 
 ---
 

@@ -2,7 +2,11 @@ import { Session } from '../session'
 import { SessionAdapter, SessionAdapterFactory, PKCEState, RateLimitRecord } from './types'
 
 export interface RedisClient {
-  get(key: string): Promise<string | null>
+  /**
+   * Resolves to the stored string, or to the already-parsed value for clients
+   * that deserialize JSON themselves (Upstash does by default).
+   */
+  get(key: string): Promise<unknown>
   set(key: string, value: string, options?: { ex?: number }): Promise<unknown>
   del(key: string): Promise<unknown>
 }
@@ -31,9 +35,12 @@ export class RedisAdapter<TUser extends object = Record<string, unknown>>
   constructor(private redis: RedisClient) {}
 
   async get(sessionId: string): Promise<Session<TUser> | PKCEState | RateLimitRecord | null> {
-    const session = await this.redis.get(sessionId)
-    if (!session) return null
-    return JSON.parse(session) as Session<TUser> | PKCEState | RateLimitRecord
+    const stored = await this.redis.get(sessionId)
+    if (stored === null || stored === undefined || stored === '') return null
+    // Upstash's client parses JSON on read by default (automaticDeserialization),
+    // so the value may already be an object; other clients return the string.
+    const value = typeof stored === 'string' ? JSON.parse(stored) : stored
+    return value as Session<TUser> | PKCEState | RateLimitRecord
   }
 
   async set(

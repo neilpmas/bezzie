@@ -72,6 +72,27 @@ describe('RedisAdapter', () => {
     expect(await adapter.get(sessionId)).toBeNull()
     expect(mockRedis.del).toHaveBeenCalledWith(sessionId)
   })
+
+  // Upstash's client parses JSON on read by default, so get() hands back the
+  // object rather than the string that was stored.
+  it('accepts a client that returns the value already parsed', async () => {
+    const parsed = new Map<string, unknown>()
+    const upstashLike: RedisClient = {
+      get: vi.fn(async (key: string) => parsed.get(key) ?? null),
+      set: vi.fn(async (key: string, value: string) => {
+        parsed.set(key, JSON.parse(value))
+        return 'OK'
+      }),
+      del: vi.fn(async (key: string) => {
+        parsed.delete(key)
+        return 1
+      }),
+    }
+    const upstashAdapter = new RedisAdapter(upstashLike)
+    await upstashAdapter.set('parsed-session-id', mockSession, 3600)
+    expect(await upstashAdapter.get('parsed-session-id')).toEqual(mockSession)
+    expect(await upstashAdapter.get('missing')).toBeNull()
+  })
 })
 
 describe('MemoryAdapter', () => {

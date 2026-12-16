@@ -174,6 +174,66 @@ describe('OAuth Routes', () => {
       expect(await res.text()).toBe('Invalid or expired state')
     })
 
+    // oauth4webapi puts the token response, or the ID token's claims and the
+    // expected nonce, in the error's `cause`. Only the message may be logged.
+    describe('token response errors never log tokens or claims', () => {
+      async function callbackWithError(error: unknown) {
+        const state = `log-test-${Math.random()}`
+        const csrfToken = 'log-test-csrf'
+        await adapter.set(
+          `pkce:${state}`,
+          { _type: 'pkce', codeVerifier: 'test-verifier-must-be-at-least-43-chars-long-aaa', csrfToken, nonce: 'expected-nonce' } as PKCEState,
+          600
+        )
+        vi.mocked(oauth.discoveryRequest).mockResolvedValue({} as unknown as Response)
+        vi.mocked(oauth.processDiscoveryResponse).mockResolvedValue({ issuer: config.issuer } as oauth.AuthorizationServer)
+        vi.mocked(oauth.authorizationCodeGrantRequest).mockResolvedValue({} as unknown as Response)
+        vi.mocked(oauth.processAuthorizationCodeResponse).mockRejectedValue(error)
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const res = await app.request(`/callback?state=${state}&code=x`, {
+          headers: { Cookie: `__Host-pkce-csrf=${csrfToken}` },
+        })
+        const output = JSON.stringify(logged.mock.calls, (_key, value) =>
+          value instanceof Error ? { message: value.message, cause: value.cause } : value
+        )
+        logged.mockRestore()
+        return { res, output }
+      }
+
+      it('on a rejected token response (e.g. unsupported token_type)', async () => {
+        const err = new Error('unsupported `token_type` value', {
+          cause: { body: { access_token: 'secret-access-token', refresh_token: 'secret-refresh-token' } },
+        })
+        const { res, output } = await callbackWithError(err)
+        expect(res.status).toBe(400)
+        expect(output).toContain('unsupported `token_type` value')
+        expect(output).not.toContain('secret-access-token')
+        expect(output).not.toContain('secret-refresh-token')
+      })
+
+      it('on a nonce mismatch', async () => {
+        const err = new Error('unexpected ID Token "nonce" claim value', {
+          cause: { expected: 'expected-nonce', claims: { sub: 'u1', email: 'person@example.com', nonce: 'other' } },
+        })
+        const { res, output } = await callbackWithError(err)
+        expect(res.status).toBe(400)
+        expect(output).not.toContain('person@example.com')
+        expect(output).not.toContain('expected-nonce')
+      })
+
+      it('on an OAuth error response', async () => {
+        const err = Object.assign(Object.create(oauth.ResponseBodyError.prototype) as oauth.ResponseBodyError, {
+          message: 'server responded with an error in the response body',
+          error: 'invalid_grant',
+          cause: { error: 'invalid_grant', access_token: 'secret-access-token' },
+        })
+        const { res, output } = await callbackWithError(err)
+        expect(res.status).toBe(400)
+        expect(output).toContain('invalid_grant')
+        expect(output).not.toContain('secret-access-token')
+      })
+    })
+
     it('sets session cookie with SameSite=Lax, not Strict', async () => {
       const state = 'samesite-test-state'
       const code = 'samesite-test-code'

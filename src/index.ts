@@ -64,6 +64,13 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
    * Note: the `callback` path used for the OAuth redirect URI defaults to
    * `/auth/callback` to match the common pattern of mounting the Bezzie
    * router under `/auth`.
+   *
+   * A custom `callback` is used as given in the redirect URI
+   * (`baseUrl + callback`), and a custom `login` is where `middleware()`
+   * redirects a session past its 90-day limit. Both must therefore be the
+   * full path the browser uses: with custom routes, mount the router at the
+   * root (`app.route('/', auth.routes())`) and give full paths such as
+   * `/auth/cb`. Under `app.route('/auth', …)` they won't line up.
    */
   routes?: {
     /**
@@ -177,7 +184,8 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
    * parameter is ignored, as without this option. Values are passed as
    * given (first value only, URL-encoded, at most 2048 characters) and
    * validated by the provider. A parameter the provider's
-   * `authorization_endpoint` already carries is never overridden.
+   * `authorization_endpoint` already carries is never overridden, whatever
+   * its case.
    *
    * For provider options such as Auth0's `screen_hint=signup`, or
    * `prompt=login`/`prompt=select_account` and `login_hint`.
@@ -190,8 +198,9 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
    * `hd`, `acr_values` or `kc_action`: if you list one, check the matching
    * claim in `mapClaims` or restrict it at the provider.
    *
-   * Names are letters, digits, `_`, `.` and `-`, matched
-   * case-insensitively; listing one twice is an error. These can't be
+   * Names are letters, digits, `_`, `.` and `-`. The `/auth/login` query
+   * must use the name exactly as listed; the reserved-name check ignores
+   * case, and listing one twice (in any case) is an error. These can't be
    * listed: `client_id`, `client_secret`, `redirect_uri`, `response_type`,
    * `response_mode`, `scope`, `state`, `nonce`, `code_challenge`,
    * `code_challenge_method`, `dpop_jkt`, `audience`, `resource`, `claims`,

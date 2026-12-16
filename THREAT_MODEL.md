@@ -59,6 +59,10 @@ The core invariant: **access tokens and refresh tokens never leave the Worker**.
 
 **Refresh failures that aren't `invalid_grant`** (timeouts, network errors, IdP 5xx, storage errors while saving the new tokens) fail only that request; the session is kept so the next request can retry. Only a definitive `invalid_grant` removes the session.
 
+**Refresh racing a logout.** A refresh can take a few seconds. If `/auth/logout` or `auth.endSession()` ends the session meanwhile, writing the new tokens back would bring the session back to life under the same cookie. So bezzie re-reads the session after the refresh and discards the new tokens if it is gone. This narrows the window to one storage round trip rather than closing it, and on Cloudflare KV a delete can take up to a minute to be seen at other locations.
+
+**IdP unreachable.** OIDC discovery is fetched only when a request has to talk to the IdP (a refresh, or the diagnostic JWT check), so a session whose access token is still valid keeps working during an IdP outage. A refresh that can't reach the IdP fails that request and keeps the session, as above.
+
 ### Expired access token with no refresh token
 **Failure:** A provider that issues no refresh token (for example `offline_access` was not granted) would otherwise leave the session "authenticated" with a dead access token until its KV TTL.
 
@@ -72,7 +76,7 @@ The core invariant: **access tokens and refresh tokens never leave the Worker**.
 ### Slow IdP / request timeout
 **Attack:** A slow or unresponsive IdP hangs Worker requests indefinitely.
 
-**Mitigation:** All outbound fetches to the IdP (discovery, token exchange, revocation, JWKS) use `AbortSignal.timeout(5000)` — 5 second timeout.
+**Mitigation:** All outbound fetches to the IdP (discovery, token exchange, refresh, revocation, JWKS) use `AbortSignal.timeout(5000)` — 5 second timeout.
 
 ### Auth-endpoint flood / storage quota exhaustion
 **Attack:** Every unauthenticated `GET /login` writes a PKCE-state entry to the session adapter. On Cloudflare KV's free tier (1,000 writes/day), a trivial unauthenticated loop against `/login` exhausts that quota in minutes — after which `adapter.set` starts failing and nobody can log in. This denies login to real users; it does not require guessing any credential.

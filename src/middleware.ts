@@ -5,6 +5,7 @@ import * as oauth from 'oauth4webapi'
 import { getAuthorizationServer, type DiscoveryCache } from './discovery'
 import type { Session, SessionAdapter } from './session'
 import type { ResolvedBezzieConfig } from './index'
+import { DiscoveryError } from './errors'
 
 /**
  * Hono context variables provided by Bezzie middleware.
@@ -114,6 +115,7 @@ async function findConcurrentlyRefreshedSession<TUser extends object>(
 }
 
 let warnedJwtValidationFallback = false
+let warnedJwtDiscoveryFallback = false
 
 async function authenticate<TUser extends object = Record<string, unknown>>(
   c: Context,
@@ -147,7 +149,10 @@ async function authenticate<TUser extends object = Record<string, unknown>>(
     return { type: 'expired' }
   }
 
-  const as = await getAuthorizationServer(config, cache)
+  // Discovery is fetched only by the branches below that talk to the IdP
+  // (refresh, JWT validation), each inside its own try. Fetching it up front
+  // would turn an IdP outage into a 500 for every signed-in request, even
+  // ones holding a perfectly good access token.
 
   // 5. Check if the access token is expired (with configurable buffer)
   const nowSeconds = Date.now() / 1000
@@ -164,12 +169,24 @@ async function authenticate<TUser extends object = Record<string, unknown>>(
       }
     } else {
       try {
-        // 6. If expired → use oauth4webapi to perform a refresh token grant
+        // 6. If expired → use oauth4webapi to perform a refresh token grant.
+        // A discovery failure lands in the catch below like any other
+        // transient error: session kept, this request unauthenticated.
+        const as = await getAuthorizationServer(config, cache)
         const client: oauth.Client = { client_id: config.clientId }
         const clientAuth = oauth.ClientSecretPost(config.clientSecret)
 
         const response = await oauth.refreshTokenGrantRequest(as, client, clientAuth, session.refreshToken, { signal: AbortSignal.timeout(5000) })
         const result = await oauth.processRefreshTokenResponse(as, client, response)
+
+        // The refresh can take seconds. If the session was ended meanwhile
+        // (logout, auth.endSession(), e.g. account deletion), writing it back
+        // would bring it back to life under the same cookie. Re-read it and
+        // drop the new tokens if it is gone.
+        const current = await sessionStore.get(`session:${sessionId}`)
+        if (!current || current._type !== 'session') {
+          return { type: 'unauthenticated' }
+        }
 
         // Capture previous expiresAt before overwriting, for onRefresh hook.
         const previousExpiresAt = session.expiresAt
@@ -237,13 +254,27 @@ async function authenticate<TUser extends object = Record<string, unknown>>(
       // asserts the standard claims — `iss` matches the authorization server,
       // `aud` matches `config.audience` (passed as the third argument, the
       // expectedAudience parameter), and `exp`/`nbf`/`iat` are within bounds.
-      await oauth.validateJwtAccessToken(as, mockReq, config.audience, { [oauth.jwksCache]: cache.jwksCache })
+      const as = await getAuthorizationServer(config, cache)
+      await oauth.validateJwtAccessToken(as, mockReq, config.audience, {
+        [oauth.jwksCache]: cache.jwksCache,
+        signal: AbortSignal.timeout(5000),
+      })
     } catch (err) {
       // 9. If JWT invalid → fallback to opaque token (pass through)
       // This allows Bezzie to work with providers that issue opaque access tokens
       // or if the JWT is not verifiable for some reason, but we still have a valid session.
       // Logged once per isolate: with opaque tokens this fails on every request.
-      if (!warnedJwtValidationFallback) {
+      // A discovery failure has its own flag, so an IdP blip on an isolate's
+      // first request can't silence a real validation failure later.
+      if (err instanceof DiscoveryError) {
+        if (!warnedJwtDiscoveryFallback) {
+          warnedJwtDiscoveryFallback = true
+          console.warn(
+            'Bezzie: OIDC discovery failed, skipping the JWT access token check (falling back to session trust; further failures are not logged):',
+            err.message
+          )
+        }
+      } else if (!warnedJwtValidationFallback) {
         warnedJwtValidationFallback = true
         console.warn(
           'Bezzie: JWT access token validation failed (falling back to session trust; further failures are not logged):',
