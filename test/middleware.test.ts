@@ -630,6 +630,9 @@ describe('Middleware', () => {
       issuer: issuer1,
       clientId: 'client1',
       clientSecret: 'secret1',
+      // audience makes the middleware run the JWT check, which needs
+      // discovery; a still-valid session with no audience never fetches it.
+      audience: 'https://api.example.com',
       baseUrl: 'https://app1.example.com',
       adapter: adapterFactory(adapter1),
     })
@@ -638,6 +641,9 @@ describe('Middleware', () => {
       issuer: issuer2,
       clientId: 'client2',
       clientSecret: 'secret2',
+      // audience makes the middleware run the JWT check, which needs
+      // discovery; a still-valid session with no audience never fetches it.
+      audience: 'https://api.example.com',
       baseUrl: 'https://app2.example.com',
       adapter: adapterFactory(adapter1),
     })
