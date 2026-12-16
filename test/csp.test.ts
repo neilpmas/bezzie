@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { resetDiscoveryCache } from './helpers'
 import { buildCsp, createBezzie, MemoryAdapter, type CspPolicy } from '../src'
-import type { DiscoveryCache } from '../src/discovery'
 import * as oauth from 'oauth4webapi'
 
 vi.mock('oauth4webapi', async () => {
@@ -17,9 +17,8 @@ describe('cspContributions', () => {
     vi.clearAllMocks()
   })
 
-  function resetCache(auth: unknown) {
-    ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-    ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+  function resetCache(auth: object) {
+    resetDiscoveryCache(auth)
   }
 
   it('returns the authorization and end_session origins under form-action, deduped', async () => {
@@ -246,8 +245,7 @@ describe('buildCsp', () => {
       adapter: () => new MemoryAdapter(),
       baseUrl: 'https://app.test.com',
     })
-    ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-    ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+    resetDiscoveryCache(auth)
     vi.mocked(oauth.discoveryRequest).mockResolvedValue({} as unknown as Response)
     vi.mocked(oauth.processDiscoveryResponse).mockResolvedValue({
       issuer: 'https://tenant.auth0.com',

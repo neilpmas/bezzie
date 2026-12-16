@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ConfigError, createBezzie, MemoryAdapter, type BezzieConfig, type PKCEState } from '../src'
-import { adapterFactory } from './helpers'
-import type { DiscoveryCache } from '../src/discovery'
+import { adapterFactory, resetDiscoveryCache } from './helpers'
 import * as oauth from 'oauth4webapi'
 
 vi.mock('oauth4webapi', async () => {
@@ -27,8 +26,7 @@ function setup(overrides: Partial<BezzieConfig> = {}) {
     rateLimit: { enabled: false },
     ...overrides,
   })
-  ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-  ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+  resetDiscoveryCache(auth)
   return { adapter, app: auth.routes() }
 }
 

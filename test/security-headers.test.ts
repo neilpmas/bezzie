@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { createBezzie, MemoryAdapter, type PKCEState } from '../src'
-import { adapterFactory } from './helpers'
-import type { DiscoveryCache } from '../src/discovery'
+import { adapterFactory, resetDiscoveryCache } from './helpers'
 import * as oauth from 'oauth4webapi'
 import { Hono } from 'hono'
 
@@ -38,13 +37,8 @@ describe('Security headers on auth routes', () => {
   const auth = createBezzie(config)
   const app = auth.routes()
 
-  function resetDiscoveryCache() {
-    ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-    ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
-  }
-
   it('sets headers on the login 302', async () => {
-    resetDiscoveryCache()
+    resetDiscoveryCache(auth)
     vi.mocked(oauth.discoveryRequest).mockResolvedValue({} as unknown as Response)
     vi.mocked(oauth.processDiscoveryResponse).mockResolvedValue({
       issuer: config.issuer,
@@ -83,7 +77,7 @@ describe('Security headers on auth routes', () => {
   })
 
   it('sets headers on the callback success 302', async () => {
-    resetDiscoveryCache()
+    resetDiscoveryCache(auth)
     const state = 'headers-success-state'
     const csrfToken = 'headers-success-csrf'
     await adapter.set(
@@ -119,7 +113,7 @@ describe('Security headers on auth routes', () => {
   })
 
   it('sets headers on the logout 302', async () => {
-    resetDiscoveryCache()
+    resetDiscoveryCache(auth)
     vi.mocked(oauth.discoveryRequest).mockResolvedValue({} as unknown as Response)
     vi.mocked(oauth.processDiscoveryResponse).mockResolvedValue({
       issuer: config.issuer,

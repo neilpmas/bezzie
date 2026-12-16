@@ -1,8 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { createBezzie, MemoryAdapter, adapterRateLimitStore, cloudflareRateLimitStore, type SessionAdapter, type RateLimitStore } from '../src'
-import { adapterFactory } from './helpers'
+import { adapterFactory, resetDiscoveryCache } from './helpers'
 import { checkRateLimit, describeWait, getClientIp, normalizeIp, memoryCounterCount, MAX_MEMORY_COUNTERS } from '../src/ratelimit'
-import type { DiscoveryCache } from '../src/discovery'
 import * as oauth from 'oauth4webapi'
 import { Hono } from 'hono'
 
@@ -137,8 +136,7 @@ describe('pluggable RateLimitStore', () => {
       baseUrl: 'https://app.test.com',
       rateLimit: { store },
     })
-    ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-    ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+    resetDiscoveryCache(auth)
     const app = auth.routes()
     const headers = { 'CF-Connecting-IP': '203.0.113.30' }
 
@@ -192,8 +190,7 @@ describe('Rate limiting on /login and /callback', () => {
       baseUrl: 'https://app.test.com',
       rateLimit: { limit, windowSeconds: 60 },
     })
-    ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-    ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+    resetDiscoveryCache(auth)
     return auth
   }
 
@@ -258,8 +255,7 @@ describe('Rate limiting on /login and /callback', () => {
       baseUrl: 'https://app.test.com',
       rateLimit: { enabled: false },
     })
-    ;(auth as unknown as { cache: DiscoveryCache }).cache.cachedAS = null
-    ;(auth as unknown as { cache: DiscoveryCache }).cache.cacheExpiresAt = 0
+    resetDiscoveryCache(auth)
     const app = auth.routes()
     const ip = '203.0.113.7'
 
