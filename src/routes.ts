@@ -8,6 +8,46 @@ import { adapterRateLimitStore, checkRateLimit, describeWait, getClientIp, warnN
 import { isSafeRelativePath } from './redirect'
 import { endLocalSession, revokeRefreshToken, sessionCookieName as getSessionCookieName } from './teardown'
 
+// Messages for the provider errors a user can act on. A Map, not an object
+// literal: `error` comes from the query string, and an object would answer
+// `?error=toString` from Object.prototype.
+const CALLBACK_ERROR_MESSAGES = new Map<string, string>([
+  ['access_denied', 'Access was denied.'],
+  ['temporarily_unavailable', 'The provider is temporarily unavailable. Please try again.'],
+  ['server_error', 'The provider returned a server error.'],
+])
+
+// OIDC errors (Core 3.1.2.6) that mean the provider needs the user to
+// interact, which is what a prompt=none login reports when there is no
+// usable IdP session.
+const INTERACTION_ERRORS = new Set([
+  'login_required',
+  'interaction_required',
+  'consent_required',
+  'account_selection_required',
+])
+
+/**
+ * Adds `auth_error=<error>` to a safe relative path, keeping its query and
+ * fragment. Plain string work, not `new URL()`: URL parsing normalizes dot
+ * segments, so `/.//evil.example` would come back as `//evil.example`, which
+ * a browser follows off-site.
+ */
+function withAuthError(path: string, error: string): string {
+  const hashAt = path.indexOf('#')
+  const beforeHash = hashAt === -1 ? path : path.slice(0, hashAt)
+  const hash = hashAt === -1 ? '' : path.slice(hashAt)
+  const queryAt = beforeHash.indexOf('?')
+  const pathname = queryAt === -1 ? beforeHash : beforeHash.slice(0, queryAt)
+  // Drop an auth_error left over from an earlier attempt, so the page reads
+  // this one rather than the first of two.
+  const kept = queryAt === -1
+    ? []
+    : beforeHash.slice(queryAt + 1).split('&').filter((part) => part !== '' && part !== 'auth_error' && !part.startsWith('auth_error='))
+  kept.push(`auth_error=${encodeURIComponent(error)}`)
+  return `${pathname}?${kept.join('&')}${hash}`
+}
+
 // The longest loginParams value passed to the provider, as for returnTo.
 const MAX_LOGIN_PARAM_LENGTH = 2048
 
@@ -197,12 +237,42 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
   router.get(config.routes?.callback ?? '/callback', async (c) => {
     const error = c.req.query('error')
     if (error) {
-      const ERROR_MESSAGES: Record<string, string> = {
-        access_denied: 'Access was denied.',
-        temporarily_unavailable: 'The provider is temporarily unavailable. Please try again.',
-        server_error: 'The provider returned a server error.',
+      // If the error answers a login this browser started (its state is
+      // stored and the CSRF cookie matches), that login is over: spend its
+      // PKCE state and cookie now rather than leave them for their TTL.
+      // Best effort: a store error here still gives the 400 below.
+      let returnTo: string | undefined
+      let ownLogin = false
+      const errorState = c.req.query('state')
+      const cookieCsrfToken = getCookie(c, pkceCookieName)
+      if (errorState && cookieCsrfToken) {
+        try {
+          const stored = await config.adapter.get(`pkce:${errorState}`) as PKCEState | null
+          if (stored?._type === 'pkce' && stored.csrfToken && stored.csrfToken === cookieCsrfToken) {
+            ownLogin = true
+            returnTo = stored.returnTo
+            deleteCookie(c, pkceCookieName, { path: '/', secure, httpOnly: true, sameSite: 'Lax' })
+            await config.adapter.delete(`pkce:${errorState}`)
+          }
+        } catch (err) {
+          console.error('Bezzie: could not clean up PKCE state after a callback error:', err instanceof Error ? err.message : String(err))
+        }
       }
-      return c.text(ERROR_MESSAGES[error] ?? 'Authentication failed.', 400)
+      // A silent login (prompt=none) that needs the user to interact is not a
+      // failure the user should see as an error page: send them back to where
+      // the login started, with the reason, so the app can offer a normal login.
+      if (ownLogin && INTERACTION_ERRORS.has(error)) {
+        // returnTo can be up to the length limit already; if adding the error
+        // pushes it over, fall back to defaultReturnTo, then to '/'. The
+        // error is always kept: a page using prompt=none needs it to stop.
+        const candidates = [isSafeRelativePath(returnTo) ? returnTo : undefined, config.defaultReturnTo, '/']
+        const target = candidates
+          .filter((path): path is string => path !== undefined)
+          .map((path) => withAuthError(path, error))
+          .find((path) => isSafeRelativePath(path)) ?? `/?auth_error=${encodeURIComponent(error)}`
+        return c.redirect(target)
+      }
+      return c.text(CALLBACK_ERROR_MESSAGES.get(error) ?? 'Authentication failed.', 400)
     }
     const state = c.req.query('state')
     const code = c.req.query('code')
