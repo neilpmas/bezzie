@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.0](https://github.com/neilpmas/bezzie/compare/v1.7.0...v1.8.0) (2026-12-17)
+
+
+### Features
+
+* support Hono 5 ([312b76e](https://github.com/neilpmas/bezzie/commit/312b76eb5368eb39afc0bf3637b8acc4516ed53d))
+* support Hono 5 (peer range ^4.13.16 || ^5.0.0) ([de1b146](https://github.com/neilpmas/bezzie/commit/de1b146bf08aff121418b154c381559c4df78b88)), refs [#319](https://github.com/neilpmas/bezzie/issues/319)
+
 ## [1.7.0](https://github.com/neilpmas/bezzie/compare/v1.6.0...v1.7.0) (2026-12-16)
 
 
