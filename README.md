@@ -74,7 +74,7 @@ Source: [github.com/neilpmas/bezzie-demo](https://github.com/neilpmas/bezzie-dem
 
 There's no open source library for this specific combination (BFF OAuth on Cloudflare Workers). The closest alternatives are Duende BFF (.NET) and `@auth0/nextjs-auth0` — both tied to specific frameworks and neither running at the edge.
 
-Your frontend can be any SPA. The BFF layer is a Hono app (`hono` 4.13.16 or later is a required peer dependency). Bezzie is Workers-native and ships with adapters for Cloudflare KV, Redis (including Upstash), and in-memory storage. It is only tested on Cloudflare Workers; it should run on Node and Bun, but that isn't tested.
+Your frontend can be any SPA. The BFF layer is a Hono app: `hono` is a required peer dependency, 4.13.16 or later or any 5.x, and the test suite runs against both majors. Bezzie is Workers-native and ships with adapters for Cloudflare KV, Redis (including Upstash), and in-memory storage. It is only tested on Cloudflare Workers; it should run on Node and Bun, but that isn't tested.
 
 ---
 
