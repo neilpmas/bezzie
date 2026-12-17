@@ -238,8 +238,12 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
 
   /**
    * Called at the end of /callback after the session is created.
-   * Awaited. If it throws, the login is aborted and the partial session is deleted.
-   * Use c.executionCtx?.waitUntil() for non-critical background work.
+   * Awaited. If it throws (anything, not only an Error), the login is aborted
+   * with a 500 "Login failed", the partial session is deleted and the error is
+   * logged; it reaches neither `onError` nor the app's error handler.
+   * On Workers, use `c.executionCtx.waitUntil()` for non-critical background
+   * work. Hono's `executionCtx` throws where there is none (it is never
+   * undefined), so `c.executionCtx?.waitUntil()` doesn't guard against that.
    */
   onLogin?: (ctx: LoginHookContext<TUser>) => Promise<void> | void
 
@@ -256,8 +260,9 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
   onLogout?: (ctx: LogoutHookContext<TUser>) => Promise<void> | void
 
   /**
-   * Called when a non-fatal hook throws (onRefresh, onLogout).
-   * Defaults to console.error. onLogin errors still bubble.
+   * Called when onRefresh or onLogout throws, with whatever was thrown.
+   * Defaults to console.error. An onLogin error aborts the login instead
+   * (see `onLogin`) and is not passed here.
    */
   onError?: (err: unknown, ctx: HookErrorContext) => void
 
