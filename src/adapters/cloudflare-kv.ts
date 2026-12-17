@@ -17,7 +17,8 @@ export class CloudflareKVAdapter<TUser extends object = Record<string, unknown>>
     session: Session<TUser> | PKCEState | RateLimitRecord,
     ttlSeconds: number
   ): Promise<void> {
-    if (ttlSeconds < 60) {
+    // Not `ttlSeconds < 60`: NaN < 60 is false, and KV would get a NaN TTL.
+    if (!(Number.isFinite(ttlSeconds) && ttlSeconds >= 60)) {
       throw new SessionStoreError(
         'session_storage_failed',
         'Bezzie: KV TTL must be at least 60 seconds'

@@ -16,6 +16,8 @@ import { adapterRateLimitStore, createRateLimiter, type RateLimiterOptions, type
 
 import type { SessionAdapter, SessionAdapterFactory } from './session'
 import { ConfigError } from './errors'
+import { checkConfig, checkKvTtls, checkRateLimitNumbers } from './config-checks'
+import { CloudflareKVAdapter } from './session'
 import { isSafeRelativePath } from './redirect'
 import { endSession, type EndSessionOptions } from './teardown'
 import type { Context } from 'hono'
@@ -54,12 +56,15 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
   adapter: SessionAdapterFactory
 
   /**
-   * Base URL of your application (used for callback and redirects).
+   * Base URL of your application (used for callback and redirects), such as
+   * `https://app.example.com`. An http(s) URL with no trailing slash, query
+   * or fragment; `createBezzie()` throws a `ConfigError` otherwise.
    */
   baseUrl: string
 
   /**
-   * Custom route paths for Bezzie's internal auth routes.
+   * Custom route paths for Bezzie's internal auth routes. Each must be a path
+   * starting with `/`, with no query or fragment.
    *
    * Note: the `callback` path used for the OAuth redirect URI defaults to
    * `/auth/callback` to match the common pattern of mounting the Bezzie
@@ -114,31 +119,36 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
    */
   providerOverrides?: {
     /**
-     * Custom logout URL if different from the default OIDC logout.
+     * Custom logout URL if different from the default OIDC logout (an https URL).
      */
     logoutUrl?: string
 
     /**
-     * Custom token endpoint if different from the discovery metadata.
+     * Custom token endpoint if different from the discovery metadata (an https URL).
      */
     tokenEndpoint?: string
   }
 
   /**
-   * Session TTL in seconds.
+   * Session TTL in seconds: a whole number up to 34,560,000 (400 days, the
+   * browser limit for a cookie's Max-Age), and at least 60 with the
+   * Cloudflare KV adapter.
    * @default 60 * 60 * 24 * 30 (30 days)
    */
   sessionTtlSeconds?: number
 
   /**
-   * PKCE state TTL in seconds.
+   * PKCE state TTL in seconds: a whole number, at least 60 with the
+   * Cloudflare KV adapter.
    * @default 60 * 10 (10 minutes)
    */
   pkceStateTtlSeconds?: number
 
   /**
-   * Session cookie name.
-   * @default '__Host-session'
+   * Session cookie name. Must be a valid cookie name, and can't start with
+   * `__Host-` or `__Secure-` when `secureCookies` is false (browsers drop
+   * those cookies without the Secure flag).
+   * @default '__Host-session' ('session' when secureCookies is false)
    */
   cookieName?: string
 
@@ -162,7 +172,7 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
    *
    * Providing a value **replaces** the default list entirely — it does not
    * extend it. If you set `scopes`, you must explicitly include every scope
-   * you need.
+   * you need, and `'openid'` is required.
    *
    * In particular, include `'offline_access'` if you want Bezzie to be able
    * to refresh access tokens; without it the provider will not issue a
@@ -219,7 +229,8 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
   loginParams?: readonly string[]
 
   /**
-   * Buffer in seconds for refreshing the access token before it expires.
+   * Buffer in seconds for refreshing the access token before it expires
+   * (finite, 0 or more).
    * @default 60
    */
   refreshBufferSeconds?: number
@@ -292,14 +303,14 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
      */
     enabled?: boolean
     /**
-     * Max requests per window per client IP.
+     * Max requests per window per client IP, a whole number (1 or more).
      * @default 10
      */
     limit?: number
     /**
-     * Window size in seconds. Must be >= 60 to stay compatible with the
-     * minimum TTL enforced by KV-backed adapters (a shorter value is still
-     * accepted — the adapter write just uses a 60s floor for its TTL).
+     * Window size in whole seconds (it is also sent as `Retry-After`). A
+     * value under 60 is accepted: KV-backed adapters just use a 60 s floor
+     * for the counter's TTL.
      * @default 120
      */
     windowSeconds?: number
@@ -341,6 +352,8 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
 export type ResolvedBezzieConfig<TUser extends object = Record<string, unknown>> =
   Omit<BezzieConfig<TUser>, 'adapter'> & { adapter: SessionAdapter<TUser> }
 
+const trimSlashes = (value: string): string => value.replace(/\/+$/, '')
+
 /**
  * Common OIDC provider configurations.
  */
@@ -348,25 +361,29 @@ export const providers = {
   /**
    * Auth0 provider configuration.
    */
-  auth0: (domain: string): Pick<BezzieConfig, 'issuer' | 'providerOverrides'> => ({
-    issuer: `https://${domain}`,
-    providerOverrides: {
-      logoutUrl: `https://${domain}/v2/logout`,
-    },
-  }),
+  auth0: (domain: string): Pick<BezzieConfig, 'issuer' | 'providerOverrides'> => {
+    const host = trimSlashes(domain)
+    return {
+      issuer: `https://${host}`,
+      providerOverrides: {
+        logoutUrl: `https://${host}/v2/logout`,
+      },
+    }
+  },
 
   /**
    * Okta provider configuration.
    */
   okta: (domain: string): Pick<BezzieConfig, 'issuer'> => ({
-    issuer: `https://${domain}/oauth2/default`,
+    issuer: `https://${trimSlashes(domain)}/oauth2/default`,
   }),
 
   /**
-   * Keycloak provider configuration.
+   * Keycloak provider configuration. `realm` is URL-encoded for you, so pass
+   * it as Keycloak shows it, not already encoded.
    */
   keycloak: (baseUrl: string, realm: string): Pick<BezzieConfig, 'issuer'> => ({
-    issuer: `${baseUrl}/realms/${realm}`,
+    issuer: `${trimSlashes(baseUrl)}/realms/${encodeURIComponent(realm)}`,
   }),
 
   /**
@@ -546,15 +563,7 @@ function createBezzie<TUser extends object = Record<string, unknown>>(
     }
   }
 
-  if (!config.issuer.startsWith('https://')) {
-    throw new ConfigError('config_invalid', 'Bezzie: issuer must start with https://')
-  }
-
-  try {
-    new URL(config.issuer)
-  } catch {
-    throw new ConfigError('config_invalid', 'Bezzie: issuer must be a valid URL')
-  }
+  checkConfig(config)
 
   if (config.defaultReturnTo !== undefined) {
     if (!isSafeRelativePath(config.defaultReturnTo)) {
@@ -566,6 +575,7 @@ function createBezzie<TUser extends object = Record<string, unknown>>(
 
   // SessionAdapterFactory keeps its original constraint so existing custom factories still type-check.
   const adapter: SessionAdapter<TUser> = config.adapter<TUser & Record<string, unknown>>()
+  if (adapter instanceof CloudflareKVAdapter) checkKvTtls(config)
   const resolvedConfig: ResolvedBezzieConfig<TUser> = { ...config, adapter, loginParams }
 
   const cache = createDiscoveryCache()
@@ -579,7 +589,10 @@ function createBezzie<TUser extends object = Record<string, unknown>>(
     middleware: <E extends AuthenticatedEnv<TUser>>() => middleware(resolvedConfig, cache) as unknown as MiddlewareHandler<E>,
     optionalMiddleware: <E extends OptionalEnv<TUser>>() => optionalMiddleware(resolvedConfig, cache) as unknown as MiddlewareHandler<E>,
     cspContributions: () => cspContributions(resolvedConfig, cache),
-    rateLimiter: (options: RateLimiterOptions) => createRateLimiter(adapterRateLimitStore(resolvedConfig.adapter), options),
+    rateLimiter: (options: RateLimiterOptions) => {
+      checkRateLimitNumbers('rateLimiter: ', options?.limit, options?.windowSeconds)
+      return createRateLimiter(adapterRateLimitStore(resolvedConfig.adapter), options)
+    },
     endSession: (c: Context, options?: EndSessionOptions) => endSession(c, resolvedConfig, cache, options),
     cache,
   } as Bezzie<TUser> & { cache: DiscoveryCache }

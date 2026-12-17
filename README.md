@@ -325,15 +325,16 @@ adapter: memoryAdapter()
 | `clientId` | `string` | *required* | OAuth client ID |
 | `clientSecret` | `string` | *required* | OAuth client secret — keep in Workers secrets |
 | `adapter` | `SessionAdapterFactory` | *required* | Session adapter factory (e.g. `cloudflareKVAdapter(env.SESSION_KV)`) |
-| `baseUrl` | `string` | *required* | Base URL of your application (used for callback and redirects) |
+| `baseUrl` | `string` | *required* | Base URL of your application (used for callback and redirects), e.g. `https://app.example.com`. No trailing slash. |
 | `audience` | `string` | — | API audience identifier |
-| `scopes` | `string[]` | `['openid', 'profile', 'email', 'offline_access']` | OAuth scopes to request. Replaces the default list entirely. |
+| `scopes` | `string[]` | `['openid', 'profile', 'email', 'offline_access']` | OAuth scopes to request. Replaces the default list entirely, and must include `openid`. |
 | `loginParams` | `string[]` | — | Query parameters `/auth/login` passes through to the authorization URL, e.g. `['screen_hint', 'prompt', 'login_hint']`. See [Passing Parameters to the Provider](#passing-parameters-to-the-provider). |
 | `routes` | `object` | `{ login: '/login', callback: '/callback', logout: '/logout' }` | Custom route paths for auth routes. See [Custom route paths](#custom-route-paths) before changing them |
-| `cookieName` | `string` | `'__Host-session'` | Name of the session cookie |
-| `secureCookies` | `boolean` | `true` | When `false`, drops the `Secure` flag and `__Host-` prefix from all cookies — for plain-HTTP localhost development. Never disable in production. |
+| `cookieName` | `string` | `'__Host-session'` (`'session'` with `secureCookies: false`) | Name of the session cookie. Can't start with `__Host-` or `__Secure-` when `secureCookies` is `false`. |
+| `secureCookies` | `boolean` | `true` | When `false`, drops the `Secure` flag and `__Host-` prefix from bezzie's default cookie names — for plain-HTTP localhost development. Never disable in production. |
 | `defaultReturnTo` | `string` | `'/'` | Post-login redirect when no `?returnTo` query param is given. Must be a relative path. |
-| `sessionTtlSeconds` | `number` | `2592000` (30 days) | Session TTL in seconds |
+| `sessionTtlSeconds` | `number` | `2592000` (30 days) | Session TTL in seconds (at most 400 days) |
+| `pkceStateTtlSeconds` | `number` | `600` (10 minutes) | How long a started login can be completed, in seconds |
 | `refreshBufferSeconds` | `number` | `60` | Seconds before access token expiry to trigger a refresh |
 | `validateAccessToken` | `boolean` | `true` | Whether to check the access token JWT against the IdP's JWKS. Diagnostic only: a failed check (including opaque tokens) is logged once and the session is still trusted, so your upstream APIs must validate the token themselves |
 | `mapClaims` | `(claims) => TUser` | — | Map raw ID token claims to your user type. Throw to abort login. |
@@ -343,6 +344,17 @@ adapter: memoryAdapter()
 | `onLogout` | `(ctx) => void` | — | Called after the session is deleted, by `/auth/logout` or `auth.endSession()`. Errors routed to `onError`. |
 | `onError` | `(err, ctx) => void` | `console.error` | Handler for non-fatal hook errors |
 | `rateLimit` | `object` | `{ enabled: true, limit: 10, windowSeconds: 120, trustProxyHeaders: false }` (+ optional `store`) | Flood/quota protection on `/login` and `/callback`. See [Security](#security). |
+
+`createBezzie()` checks the config and throws a `ConfigError` at startup rather than failing on a later request. Beyond the required options, it rejects:
+- a `baseUrl` that isn't an http(s) URL, has a query, fragment, credentials, whitespace or backslashes, or ends with a slash
+- an invalid `cookieName`, or a `__Host-`/`__Secure-` one with `secureCookies: false`
+- `routes` paths that aren't paths starting with `/` or that contain `?` or `#`, and a `loginPath` that isn't a relative path
+- `providerOverrides` URLs that aren't https strings
+- `sessionTtlSeconds` that isn't a whole number from 1 to 34,560,000 (400 days, the browser cookie limit), and `pkceStateTtlSeconds` that isn't a whole number of seconds; with the Cloudflare KV adapter, either one below 60 (KV's minimum)
+- `refreshBufferSeconds` that isn't a finite number, 0 or more
+- `rateLimit.limit` and `windowSeconds` that aren't whole numbers, 1 or more, unless `rateLimit.enabled` is `false` (`NaN` would silently turn rate limiting off). `auth.rateLimiter()` checks its `limit` and `windowSeconds` the same way.
+- `scopes` without `openid`
+- an adapter instance where a factory is expected
 
 ### Custom route paths
 
