@@ -84,6 +84,22 @@ describe('hooks that throw something other than an Error', () => {
     expect(appErrors).toEqual([])
   })
 
+  it.each(thrown)('mapClaims throwing %o aborts the login with bezzie\'s 500, not the app\'s onError', async (value) => {
+    const a = app({ mapClaims: () => { throw value } })
+    await adapter.set('pkce:s1', { _type: 'pkce', codeVerifier: 'v'.repeat(43), csrfToken: 'csrf' } as PKCEState, 600)
+    vi.mocked(oauth.authorizationCodeGrantRequest).mockResolvedValue({} as Response)
+    vi.mocked(oauth.processAuthorizationCodeResponse).mockResolvedValue({
+      access_token: 'at', refresh_token: 'rt', expires_in: 3600, id_token: 'id', token_type: 'bearer',
+    } as oauth.TokenEndpointResponse)
+    vi.mocked(oauth.getValidatedIdTokenClaims).mockReturnValue({ sub: 'u1' } as unknown as oauth.IDToken)
+
+    const res = await a.request('/auth/callback?state=s1&code=c1', { headers: { Cookie: '__Host-pkce-csrf=csrf' } })
+
+    expect(res.status).toBe(500)
+    expect(await res.text()).toBe('Login failed')
+    expect(appErrors).toEqual([])
+  })
+
   it.each(thrown)('onRefresh throwing %o goes to bezzie\'s onError and the request succeeds', async (value) => {
     const a = app({ onRefresh: () => { throw value } })
     await adapter.set('session:sid', {

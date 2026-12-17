@@ -32,7 +32,12 @@ jobs:
         run: npm ci
 
       - name: Use Hono ${{ matrix.hono }}
-        run: npm install --no-save hono@${{ matrix.hono }}
+        run: |
+          npm install --no-save hono@${{ matrix.hono }}
+          # Record the exact version tested, and fail if it isn't this major.
+          version=$(node -p "require('./node_modules/hono/package.json').version")
+          echo "Testing with hono $version"
+          case "$version" in ${{ matrix.hono }}.*) ;; *) exit 1 ;; esac
 
       - name: Build
         run: npm run build
