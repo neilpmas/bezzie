@@ -1,5 +1,5 @@
-import { getAuthorizationServer, type DiscoveryCache } from './discovery'
-import type { ResolvedBezzieConfig } from './index'
+import { getAuthorizationServer, type DiscoveryCache } from './discovery.js'
+import type { ResolvedBezzieConfig } from './index.js'
 
 /**
  * CSP directive fragments the OAuth flow needs, keyed by directive name.

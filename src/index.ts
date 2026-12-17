@@ -1,5 +1,5 @@
 import { Hono, type MiddlewareHandler } from 'hono'
-import { authRoutes } from './routes'
+import { authRoutes } from './routes.js'
 import {
   middleware,
   optionalMiddleware,
@@ -9,17 +9,17 @@ import {
   type RefreshHookContext,
   type LogoutHookContext,
   type HookErrorContext,
-} from './middleware'
-import { createDiscoveryCache, type DiscoveryCache } from './discovery'
-import { cspContributions, type CspContributions } from './csp'
-import { adapterRateLimitStore, createRateLimiter, type RateLimiterOptions, type RateLimitStore } from './ratelimit'
+} from './middleware.js'
+import { createDiscoveryCache, type DiscoveryCache } from './discovery.js'
+import { cspContributions, type CspContributions } from './csp.js'
+import { adapterRateLimitStore, createRateLimiter, type RateLimiterOptions, type RateLimitStore } from './ratelimit.js'
 
-import type { SessionAdapter, SessionAdapterFactory } from './session'
-import { ConfigError } from './errors'
-import { checkConfig, checkKvTtls, checkRateLimitNumbers } from './config-checks'
-import { CloudflareKVAdapter } from './session'
-import { isSafeRelativePath } from './redirect'
-import { endSession, type EndSessionOptions } from './teardown'
+import type { SessionAdapter, SessionAdapterFactory } from './session.js'
+import { ConfigError } from './errors.js'
+import { checkConfig, checkKvTtls, checkRateLimitNumbers } from './config-checks.js'
+import { CloudflareKVAdapter } from './session.js'
+import { isSafeRelativePath } from './redirect.js'
+import { endSession, type EndSessionOptions } from './teardown.js'
 import type { Context } from 'hono'
 
 /**
@@ -599,10 +599,10 @@ function createBezzie<TUser extends object = Record<string, unknown>>(
 }
 
 export { createBezzie, middleware, optionalMiddleware }
-export { cloudflareKVAdapter, cloudflareRateLimitStore } from './adapters/cloudflare-kv'
-export type { CloudflareRateLimitBinding } from './adapters/cloudflare-kv'
-export { redisAdapter } from './adapters/redis'
-export { memoryAdapter } from './adapters/memory'
+export { cloudflareKVAdapter, cloudflareRateLimitStore } from './adapters/cloudflare-kv.js'
+export type { CloudflareKVBinding, CloudflareRateLimitBinding } from './adapters/cloudflare-kv.js'
+export { redisAdapter } from './adapters/redis.js'
+export { memoryAdapter } from './adapters/memory.js'
 export type {
   Variables,
   AuthenticatedVariables,
@@ -613,14 +613,14 @@ export type {
   RefreshHookContext,
   LogoutHookContext,
   HookErrorContext,
-} from './middleware'
-export type { SessionAdapter, SessionAdapterFactory, PKCEState, Session, StoredSession, RateLimitRecord } from './session'
-export { CloudflareKVAdapter, RedisAdapter, MemoryAdapter } from './session'
-export type { CspContributions, CspPolicy } from './csp'
-export { buildCsp } from './csp'
-export type { EndSessionOptions } from './teardown'
-export type { RateLimiterOptions, RateLimitStore } from './ratelimit'
-export { adapterRateLimitStore } from './ratelimit'
+} from './middleware.js'
+export type { SessionAdapter, SessionAdapterFactory, PKCEState, Session, StoredSession, RateLimitRecord } from './session.js'
+export { CloudflareKVAdapter, RedisAdapter, MemoryAdapter } from './session.js'
+export type { CspContributions, CspPolicy } from './csp.js'
+export { buildCsp } from './csp.js'
+export type { EndSessionOptions } from './teardown.js'
+export type { RateLimiterOptions, RateLimitStore } from './ratelimit.js'
+export { adapterRateLimitStore } from './ratelimit.js'
 export {
   BezzieError,
   DiscoveryError,
@@ -629,5 +629,5 @@ export {
   RefreshError,
   SessionStoreError,
   ConfigError,
-} from './errors'
-export type { BezzieErrorCode, BezzieErrorOptions } from './errors'
+} from './errors.js'
+export type { BezzieErrorCode, BezzieErrorOptions } from './errors.js'

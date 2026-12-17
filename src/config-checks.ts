@@ -1,6 +1,6 @@
-import { ConfigError } from './errors'
-import { isSafeRelativePath } from './redirect'
-import type { BezzieConfig } from './index'
+import { ConfigError } from './errors.js'
+import { isSafeRelativePath } from './redirect.js'
+import type { BezzieConfig } from './index.js'
 
 // RFC 6265 cookie-name: an RFC 7230 token. Same set Hono's setCookie accepts.
 const COOKIE_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/

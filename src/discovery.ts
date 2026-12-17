@@ -1,5 +1,5 @@
 import * as oauth from 'oauth4webapi'
-import { DiscoveryError } from './errors'
+import { DiscoveryError } from './errors.js'
 
 /**
  * Minimal config shape that discovery needs — it only reads `issuer` and
