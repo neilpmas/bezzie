@@ -1,5 +1,5 @@
 import type { Context, MiddlewareHandler } from 'hono'
-import type { SessionAdapter } from './adapters'
+import type { SessionAdapter } from './adapters/index.js'
 
 /**
  * Per-isolate, in-memory counters keyed by bucket. This is the fast, zero

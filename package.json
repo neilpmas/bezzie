@@ -25,20 +25,20 @@
   "types": "dist/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     },
     "./cloudflare": {
-      "import": "./dist/adapters/cloudflare-kv.js",
-      "types": "./dist/adapters/cloudflare-kv.d.ts"
+      "types": "./dist/adapters/cloudflare-kv.d.ts",
+      "default": "./dist/adapters/cloudflare-kv.js"
     },
     "./redis": {
-      "import": "./dist/adapters/redis.js",
-      "types": "./dist/adapters/redis.d.ts"
+      "types": "./dist/adapters/redis.d.ts",
+      "default": "./dist/adapters/redis.js"
     },
     "./memory": {
-      "import": "./dist/adapters/memory.js",
-      "types": "./dist/adapters/memory.d.ts"
+      "types": "./dist/adapters/memory.d.ts",
+      "default": "./dist/adapters/memory.js"
     }
   },
   "files": [
@@ -51,7 +51,8 @@
   },
   "scripts": {
     "dev": "wrangler dev",
-    "build": "tsc",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
+    "check:package": "bash scripts/check-package.sh",
     "typecheck:test": "tsc -p tsconfig.test.json",
     "test": "vitest run",
     "lint": "eslint src test",

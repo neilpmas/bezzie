@@ -1,9 +1,9 @@
 import type { Context } from 'hono'
 import { getCookie, deleteCookie } from 'hono/cookie'
 import * as oauth from 'oauth4webapi'
-import { getAuthorizationServer, type DiscoveryCache } from './discovery'
-import type { Session } from './session'
-import type { ResolvedBezzieConfig } from './index'
+import { getAuthorizationServer, type DiscoveryCache } from './discovery.js'
+import type { Session } from './session.js'
+import type { ResolvedBezzieConfig } from './index.js'
 
 /**
  * The session cookie name, shared by the routes, the middleware and

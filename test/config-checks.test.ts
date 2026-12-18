@@ -4,6 +4,7 @@ import {
   createBezzie, memoryAdapter, cloudflareKVAdapter, providers, ConfigError, SessionStoreError, CloudflareKVAdapter,
   type BezzieConfig, type Session,
 } from '../src'
+import { trimTrailingSlashes } from '../src/config-checks'
 
 const base: BezzieConfig = {
   issuer: 'https://test.auth0.com',
@@ -241,6 +242,13 @@ describe('providers helpers', () => {
     expect(providers.keycloak('https://kc.example/', 'main').issuer).toBe('https://kc.example/realms/main')
   })
 
+  it('handle a long run of slashes (no regex backtracking)', () => {
+    const slashes = '/'.repeat(100_000)
+    expect(providers.auth0(`tenant.auth0.com${slashes}`).issuer).toBe('https://tenant.auth0.com')
+    expect(trimTrailingSlashes(`${slashes}x`)).toBe(`${slashes}x`)
+    expectConfigError({ baseUrl: `https://app.test.com${slashes}` }, 'use "https://app.test.com"')
+  })
+
   it('keycloak encodes the realm', () => {
     expect(providers.keycloak('https://kc.example', 'my realm/x').issuer).toBe('https://kc.example/realms/my%20realm%2Fx')
   })
@@ -253,5 +261,21 @@ describe('CloudflareKVAdapter TTL', () => {
   it.each([NaN, Infinity, 59])('rejects a TTL of %o', async (ttl) => {
     await expect(adapter.set('ttl-check', session, ttl)).rejects.toThrow(SessionStoreError)
     await expect(adapter.set('ttl-check', session, ttl)).rejects.toThrow('KV TTL must be at least 60 seconds')
+  })
+})
+
+describe('trimTrailingSlashes', () => {
+  it.each([
+    ['', ''],
+    ['/', ''],
+    ['///', ''],
+    ['a', 'a'],
+    ['a/', 'a'],
+    ['a//', 'a'],
+    ['/a/b/', '/a/b'],
+    ['a/b', 'a/b'],
+    ['a\\', 'a\\'],
+  ])('%j -> %j', (input, expected) => {
+    expect(trimTrailingSlashes(input)).toBe(expected)
   })
 })

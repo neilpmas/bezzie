@@ -1,5 +1,5 @@
-import { Session } from '../session'
-import { SessionAdapter, SessionAdapterFactory, PKCEState, RateLimitRecord } from './types'
+import { Session } from '../session.js'
+import { SessionAdapter, SessionAdapterFactory, PKCEState, RateLimitRecord } from './types.js'
 
 interface MemorySession<TUser extends object = Record<string, unknown>> {
   session: Session<TUser> | PKCEState | RateLimitRecord

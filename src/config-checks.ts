@@ -1,6 +1,6 @@
-import { ConfigError } from './errors'
-import { isSafeRelativePath } from './redirect'
-import type { BezzieConfig } from './index'
+import { ConfigError } from './errors.js'
+import { isSafeRelativePath } from './redirect.js'
+import type { BezzieConfig } from './index.js'
 
 // RFC 6265 cookie-name: an RFC 7230 token. Same set Hono's setCookie accepts.
 const COOKIE_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
@@ -58,6 +58,17 @@ export function checkConfig<TUser extends object>(config: BezzieConfig<TUser>): 
 /**
  * The same checks for `auth.rateLimiter()`, which an app builds at startup.
  */
+/**
+ * Removes trailing `/` characters. A loop rather than `replace(/\/+$/, '')`,
+ * whose backtracking takes quadratic time on a long run of slashes followed
+ * by anything else (CodeQL js/polynomial-redos).
+ */
+export function trimTrailingSlashes(value: string): string {
+  let end = value.length
+  while (end > 0 && value.charCodeAt(end - 1) === 47 /* '/' */) end--
+  return value.slice(0, end)
+}
+
 export function checkRateLimitNumbers(prefix: string, limit: unknown, windowSeconds: unknown): void {
   // A whole number of requests: 0.5 would still let one through per window.
   wholeNumber(`${prefix}limit`, limit, Number.MAX_SAFE_INTEGER)
@@ -126,7 +137,7 @@ function checkBaseUrl(baseUrl: unknown): void {
   }
   // A trailing slash would make the redirect URI https://app.example.com//auth/callback.
   if (baseUrl.endsWith('/')) {
-    fail(`baseUrl must not end with a slash: use ${JSON.stringify(baseUrl.replace(/\/+$/, ''))}`)
+    fail(`baseUrl must not end with a slash: use ${JSON.stringify(trimTrailingSlashes(baseUrl))}`)
   }
 }
 

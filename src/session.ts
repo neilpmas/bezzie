@@ -51,4 +51,4 @@ export interface Session<TUser extends object = Record<string, unknown>> {
  */
 export type StoredSession<TUser extends object = Record<string, unknown>> = Session<TUser>
 
-export * from './adapters'
+export * from './adapters/index.js'

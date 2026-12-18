@@ -42,6 +42,11 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The tests run bundled in workerd, which hides packaging bugs. This
+      # installs the packed tarball into a plain Node project and imports it.
+      - name: Check the packed package in plain Node
+        run: npm run check:package
+
       - name: Type-check tests
         run: npm run typecheck:test
 

@@ -1,12 +1,12 @@
 import { Hono, type Context, type Next } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import * as oauth from 'oauth4webapi'
-import { getAuthorizationServer, type DiscoveryCache } from './discovery'
-import type { Session, PKCEState } from './session'
-import type { ResolvedBezzieConfig } from './index'
-import { adapterRateLimitStore, checkRateLimit, describeWait, getClientIp, warnNoClientIp } from './ratelimit'
-import { isSafeRelativePath } from './redirect'
-import { endLocalSession, revokeRefreshToken, sessionCookieName as getSessionCookieName } from './teardown'
+import { getAuthorizationServer, type DiscoveryCache } from './discovery.js'
+import type { Session, PKCEState } from './session.js'
+import type { ResolvedBezzieConfig } from './index.js'
+import { adapterRateLimitStore, checkRateLimit, describeWait, getClientIp, warnNoClientIp } from './ratelimit.js'
+import { isSafeRelativePath } from './redirect.js'
+import { endLocalSession, revokeRefreshToken, sessionCookieName as getSessionCookieName } from './teardown.js'
 
 // Messages for the provider errors a user can act on. A Map, not an object
 // literal: `error` comes from the query string, and an object would answer

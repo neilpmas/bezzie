@@ -1,11 +1,11 @@
 import type { MiddlewareHandler, Context } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { sessionCookieName } from './teardown'
+import { sessionCookieName } from './teardown.js'
 import * as oauth from 'oauth4webapi'
-import { getAuthorizationServer, type DiscoveryCache } from './discovery'
-import type { Session, SessionAdapter } from './session'
-import type { ResolvedBezzieConfig } from './index'
-import { DiscoveryError } from './errors'
+import { getAuthorizationServer, type DiscoveryCache } from './discovery.js'
+import type { Session, SessionAdapter } from './session.js'
+import type { ResolvedBezzieConfig } from './index.js'
+import { DiscoveryError } from './errors.js'
 
 /**
  * Hono context variables provided by Bezzie middleware.

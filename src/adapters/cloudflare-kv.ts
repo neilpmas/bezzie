@@ -1,15 +1,27 @@
-import { Session } from '../session'
-import { PKCEState, RateLimitRecord, SessionAdapter, SessionAdapterFactory } from './types'
-import { SessionStoreError } from '../errors'
-import type { RateLimitStore } from '../ratelimit'
+import { Session } from '../session.js'
+import { PKCEState, RateLimitRecord, SessionAdapter, SessionAdapterFactory } from './types.js'
+import { SessionStoreError } from '../errors.js'
+import type { RateLimitStore } from '../ratelimit.js'
+
+/**
+ * The subset of Cloudflare's Workers KV binding (`KVNamespace`) that bezzie
+ * uses. Declared structurally so no Workers types are needed to compile
+ * against it; a real `KVNamespace` binding fits it as-is.
+ */
+export interface CloudflareKVBinding {
+  get(key: string, type: 'json'): Promise<unknown>
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>
+  delete(key: string): Promise<void>
+}
 
 export class CloudflareKVAdapter<TUser extends object = Record<string, unknown>>
   implements SessionAdapter<TUser>
 {
-  constructor(private kv: KVNamespace) {}
+  constructor(private kv: CloudflareKVBinding) {}
 
   async get(sessionId: string): Promise<Session<TUser> | PKCEState | RateLimitRecord | null> {
-    return await this.kv.get<Session<TUser> | PKCEState | RateLimitRecord>(sessionId, 'json')
+    // `?? null`: a structural binding may return undefined on a miss; KV itself returns null.
+    return ((await this.kv.get(sessionId, 'json')) ?? null) as Session<TUser> | PKCEState | RateLimitRecord | null
   }
 
   async set(
@@ -37,7 +49,7 @@ export class CloudflareKVAdapter<TUser extends object = Record<string, unknown>>
 /**
  * Creates a Cloudflare KV session adapter factory.
  */
-export function cloudflareKVAdapter(kv: KVNamespace): SessionAdapterFactory {
+export function cloudflareKVAdapter(kv: CloudflareKVBinding): SessionAdapterFactory {
   return <TUser extends Record<string, unknown> = Record<string, unknown>>(): SessionAdapter<TUser> =>
     new CloudflareKVAdapter<TUser>(kv)
 }

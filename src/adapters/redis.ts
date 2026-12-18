@@ -1,5 +1,5 @@
-import { Session } from '../session'
-import { SessionAdapter, SessionAdapterFactory, PKCEState, RateLimitRecord } from './types'
+import { Session } from '../session.js'
+import { SessionAdapter, SessionAdapterFactory, PKCEState, RateLimitRecord } from './types.js'
 
 export interface RedisClient {
   /**
