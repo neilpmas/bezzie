@@ -16,7 +16,7 @@ import { adapterRateLimitStore, createRateLimiter, type RateLimiterOptions, type
 
 import type { SessionAdapter, SessionAdapterFactory } from './session.js'
 import { ConfigError } from './errors.js'
-import { checkConfig, checkKvTtls, checkRateLimitNumbers } from './config-checks.js'
+import { checkConfig, checkKvTtls, checkRateLimitNumbers, trimTrailingSlashes } from './config-checks.js'
 import { CloudflareKVAdapter } from './session.js'
 import { isSafeRelativePath } from './redirect.js'
 import { endSession, type EndSessionOptions } from './teardown.js'
@@ -352,8 +352,6 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
 export type ResolvedBezzieConfig<TUser extends object = Record<string, unknown>> =
   Omit<BezzieConfig<TUser>, 'adapter'> & { adapter: SessionAdapter<TUser> }
 
-const trimSlashes = (value: string): string => value.replace(/\/+$/, '')
-
 /**
  * Common OIDC provider configurations.
  */
@@ -362,7 +360,7 @@ export const providers = {
    * Auth0 provider configuration.
    */
   auth0: (domain: string): Pick<BezzieConfig, 'issuer' | 'providerOverrides'> => {
-    const host = trimSlashes(domain)
+    const host = trimTrailingSlashes(domain)
     return {
       issuer: `https://${host}`,
       providerOverrides: {
@@ -375,7 +373,7 @@ export const providers = {
    * Okta provider configuration.
    */
   okta: (domain: string): Pick<BezzieConfig, 'issuer'> => ({
-    issuer: `https://${trimSlashes(domain)}/oauth2/default`,
+    issuer: `https://${trimTrailingSlashes(domain)}/oauth2/default`,
   }),
 
   /**
@@ -383,7 +381,7 @@ export const providers = {
    * it as Keycloak shows it, not already encoded.
    */
   keycloak: (baseUrl: string, realm: string): Pick<BezzieConfig, 'issuer'> => ({
-    issuer: `${trimSlashes(baseUrl)}/realms/${encodeURIComponent(realm)}`,
+    issuer: `${trimTrailingSlashes(baseUrl)}/realms/${encodeURIComponent(realm)}`,
   }),
 
   /**
