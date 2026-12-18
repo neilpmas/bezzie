@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.8.1](https://github.com/neilpmas/bezzie/compare/v1.8.0...v1.8.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* check the config in createBezzie() and fail at startup ([2f250de](https://github.com/neilpmas/bezzie/commit/2f250de447b77efe410b9ab36cfb47a9fb33b9c3))
+* check the config in createBezzie() and fail at startup ([0379e17](https://github.com/neilpmas/bezzie/commit/0379e17f2bcf6b159100ec5612cac47ecbd9b9a8))
+* make the published package load in plain Node ([0365efa](https://github.com/neilpmas/bezzie/commit/0365efa0e40001a6220b7a1d211397f494f2f586))
+* make the published package load in plain Node ([42a6836](https://github.com/neilpmas/bezzie/commit/42a68362d751e015b2e91d3326d93af3e3ccc46d))
+* trim trailing slashes without a regex ([a016935](https://github.com/neilpmas/bezzie/commit/a01693503e00b2b7df0c7ba07f5ac4f58cd750ae))
+
 ## [1.8.0](https://github.com/neilpmas/bezzie/compare/v1.7.0...v1.8.0) (2026-12-17)
 
 
