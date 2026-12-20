@@ -194,7 +194,7 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
       secure,
       sameSite: 'Lax', // Must be Lax — Strict blocks cross-site redirects from the IdP
       path: '/',
-      maxAge: 600,
+      maxAge: config.pkceStateTtlSeconds ?? 600, // lives as long as the PKCE state it guards
     })
 
     authorizationUrl.searchParams.set('client_id', config.clientId)
@@ -442,17 +442,8 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
     // TTL for session in KV. Set to 30 days as per bug fix 3.
     await sessionStore.set(`session:${sessionId}`, session, config.sessionTtlSeconds ?? 30 * 24 * 60 * 60)
 
-    // SameSite=Lax is required here: the callback 302 is the tail of a cross-site
-    // navigation chain from the IdP, so browsers will not attach Strict cookies on
-    // the follow-up request. Lax still protects against CSRF on unsafe methods.
-    setCookie(c, sessionCookieName, sessionId, {
-      httpOnly: true,
-      secure,
-      sameSite: 'Lax',
-      path: '/',
-      maxAge: config.sessionTtlSeconds ?? 30 * 24 * 60 * 60, // 30 days, matches KV session TTL
-    })
-
+    // The session cookie is set only after onLogin succeeds, so a failed
+    // login's 500 never carries the new session id.
     if (config.onLogin) {
       try {
         await config.onLogin({
@@ -479,6 +470,17 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
       }
     }
 
+    // SameSite=Lax is required here: the callback 302 is the tail of a cross-site
+    // navigation chain from the IdP, so browsers will not attach Strict cookies on
+    // the follow-up request. Lax still protects against CSRF on unsafe methods.
+    setCookie(c, sessionCookieName, sessionId, {
+      httpOnly: true,
+      secure,
+      sameSite: 'Lax',
+      path: '/',
+      maxAge: config.sessionTtlSeconds ?? 30 * 24 * 60 * 60, // 30 days, matches KV session TTL
+    })
+
     if (isSafeRelativePath(returnTo)) {
       return c.redirect(returnTo)
     }
@@ -490,7 +492,15 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
     // Shared with auth.endSession(): delete the session, run onLogout, clear
     // the cookie. Done before anything that talks to the IdP, so a discovery
     // failure below can never leave the browser holding a live session.
-    const { idToken, refreshToken } = await endLocalSession(c, config)
+    const { user, idToken, refreshToken } = await endLocalSession(c, config)
+
+    // No live session, so nothing to revoke and no IdP session this app knows
+    // of. Don't send the browser to the IdP's logout either: a cross-site
+    // form POST arrives without the SameSite=Lax cookie and lands here, and
+    // following it would let any site sign the user out at the IdP.
+    if (!user) {
+      return c.redirect('/')
+    }
 
     let as: oauth.AuthorizationServer
     try {

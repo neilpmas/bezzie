@@ -105,7 +105,7 @@ This gives you:
 |---|---|
 | `GET /auth/login` | Redirects to provider, initiates Authorization Code + PKCE flow. Supports `?returnTo=/path` query param for post-login redirect; falls back to `defaultReturnTo` (default `/`). Passes through any query parameters listed in `loginParams`. |
 | `GET /auth/callback` | Exchanges code for tokens, stores session in KV, sets cookie. |
-| `POST /auth/logout` | Clears session, clears cookie, revokes the refresh token, redirects to provider logout. If the provider can't be reached, the local session is still cleared and it returns a 502 explaining that the user is still signed in at the provider. |
+| `POST /auth/logout` | Clears session, clears cookie, revokes the refresh token, redirects to provider logout. If the provider can't be reached, the local session is still cleared and it returns a 502 explaining that the user is still signed in at the provider. With no live session it only clears the cookie and redirects to `/`, without contacting the provider. |
 
 ---
 
@@ -333,8 +333,8 @@ adapter: memoryAdapter()
 | `cookieName` | `string` | `'__Host-session'` (`'session'` with `secureCookies: false`) | Name of the session cookie. Can't start with `__Host-` or `__Secure-` when `secureCookies` is `false`. |
 | `secureCookies` | `boolean` | `true` | When `false`, drops the `Secure` flag and `__Host-` prefix from bezzie's default cookie names — for plain-HTTP localhost development. Never disable in production. |
 | `defaultReturnTo` | `string` | `'/'` | Post-login redirect when no `?returnTo` query param is given. Must be a relative path. |
-| `sessionTtlSeconds` | `number` | `2592000` (30 days) | Session TTL in seconds (at most 400 days) |
-| `pkceStateTtlSeconds` | `number` | `600` (10 minutes) | How long a started login can be completed, in seconds |
+| `sessionTtlSeconds` | `number` | `2592000` (30 days) | Session TTL in seconds (at most 400 days), counted from login. A token refresh doesn't extend it. |
+| `pkceStateTtlSeconds` | `number` | `600` (10 minutes) | How long a started login can be completed, in seconds. The login's CSRF cookie lasts as long. |
 | `refreshBufferSeconds` | `number` | `60` | Seconds before access token expiry to trigger a refresh |
 | `validateAccessToken` | `boolean` | `true` | Whether to check the access token JWT against the IdP's JWKS. Diagnostic only: a failed check (including opaque tokens) is logged once and the session is still trusted, so your upstream APIs must validate the token themselves |
 | `mapClaims` | `(claims) => TUser` | — | Map raw ID token claims to your user type. Throw to abort login. |
@@ -342,7 +342,7 @@ adapter: memoryAdapter()
 | `onLogin` | `(ctx) => void` | — | Called after session is created. Throw to abort login. |
 | `onRefresh` | `(ctx) => void` | — | Called after token refresh. Errors routed to `onError`. |
 | `onLogout` | `(ctx) => void` | — | Called after the session is deleted, by `/auth/logout` or `auth.endSession()`. Errors routed to `onError`. |
-| `onError` | `(err, ctx) => void` | `console.error` | Handler for non-fatal hook errors |
+| `onError` | `(err, ctx) => void` | `console.error` | Handler for non-fatal hook errors. If it throws, that is logged too: it can't fail the refresh or logout. |
 | `rateLimit` | `object` | `{ enabled: true, limit: 10, windowSeconds: 120, trustProxyHeaders: false }` (+ optional `store`) | Flood/quota protection on `/login` and `/callback`. See [Security](#security). |
 
 `createBezzie()` checks the config and throws a `ConfigError` at startup rather than failing on a later request. Beyond the required options, it rejects:

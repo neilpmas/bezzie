@@ -119,7 +119,8 @@ describe('Custom Routes', () => {
       mockAs as oauth.AuthorizationServer
     )
 
-    const res = await app.request('/custom-logout', { method: 'POST' })
+    await adapter.set('session:lo1', { _type: 'session', accessToken: 'a', user: { sub: 'u1' }, createdAt: Math.floor(Date.now() / 1000), expiresAt: Math.floor(Date.now() / 1000) + 3600 }, 3600)
+    const res = await app.request('/custom-logout', { method: 'POST', headers: { Cookie: '__Host-session=lo1' } })
     expect(res.status).toBe(302)
     const location = res.headers.get('Location')
     expect(location).toContain(`${config.issuer}/logout`)

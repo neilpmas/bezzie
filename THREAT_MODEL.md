@@ -134,7 +134,7 @@ bezzie forwards access tokens to upstream APIs in `Authorization: Bearer` header
 ---
 
 ### Details worth knowing
-- **Logout CSRF:** `POST /logout` has no CSRF token. It relies on the session cookie being `SameSite=Lax`, which browsers do not attach to cross-site POSTs. Do not weaken the cookie's `SameSite` attribute.
+- **Logout CSRF:** `POST /logout` has no CSRF token. A cross-site form can still post to it, but browsers don't attach the `SameSite=Lax` session cookie to that POST, so it arrives with no session. bezzie then only clears the cookie and redirects to `/`: it doesn't delete anything or send the browser to the IdP's logout, so another site can't sign the user out here or at the IdP. Do not weaken the cookie's `SameSite` attribute.
 - **`id_token_hint` in the logout URL:** the ID token is passed to the IdP's logout endpoint as a query parameter (standard OIDC), so it can appear in browser history and IdP logs.
 - **Tokens at rest:** access and refresh tokens are stored as plain JSON in the session adapter (see "Compromised Cloudflare KV").
 

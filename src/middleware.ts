@@ -3,7 +3,8 @@ import { getCookie } from 'hono/cookie'
 import { sessionCookieName } from './teardown.js'
 import * as oauth from 'oauth4webapi'
 import { getAuthorizationServer, type DiscoveryCache } from './discovery.js'
-import type { Session, SessionAdapter } from './session.js'
+import { isSessionRecord, type Session, type SessionAdapter } from './session.js'
+import { reportHookError } from './hook-errors.js'
 import type { ResolvedBezzieConfig } from './index.js'
 import { DiscoveryError } from './errors.js'
 
@@ -93,9 +94,10 @@ const REFRESH_RACE_RETRY_DELAY_MS = 250
 /**
  * After an `invalid_grant` on refresh, look for a session that a concurrent
  * request has already refreshed (its access token differs from the one this
- * request started with). Checks immediately, then once more after a short
- * delay, since the winning request may not have written yet and eventually
- * consistent stores (Cloudflare KV) can lag. Returns null if none appears.
+ * request started with, and has not expired). Checks immediately, then once
+ * more after a short delay, since the winning request may not have written
+ * yet and eventually consistent stores (Cloudflare KV) can lag. Returns null
+ * if none appears.
  */
 async function findConcurrentlyRefreshedSession<TUser extends object>(
   store: SessionAdapter<TUser>,
@@ -107,7 +109,11 @@ async function findConcurrentlyRefreshedSession<TUser extends object>(
       await new Promise((resolve) => setTimeout(resolve, REFRESH_RACE_RETRY_DELAY_MS))
     }
     const latest = await store.get(`session:${sessionId}`)
-    if (latest && latest._type === 'session' && latest.accessToken !== staleAccessToken) {
+    if (
+      isSessionRecord<TUser>(latest) &&
+      latest.accessToken !== staleAccessToken &&
+      latest.expiresAt > Date.now() / 1000
+    ) {
       return latest
     }
   }
@@ -135,10 +141,10 @@ async function authenticate<TUser extends object = Record<string, unknown>>(
   // 3. Look up the session in KV using SessionStore
   let session = await sessionStore.get(`session:${sessionId}`)
 
-  // 4. If no session found, or it's a PKCE state or rate-limit counter
-  // (neither of which is ever actually stored under a `session:` key, but
-  // the adapter's return type covers all three) → unauthenticated.
-  if (!session || session._type === 'pkce' || session._type === 'ratelimit') {
+  // 4. Anything that isn't a well-formed session → unauthenticated. An
+  // allow-list, not a check for the other record types: corrupt JSON or a
+  // record from another app sharing the namespace must not authenticate.
+  if (!isSessionRecord<TUser>(session)) {
     return { type: 'unauthenticated' }
   }
 
@@ -184,20 +190,31 @@ async function authenticate<TUser extends object = Record<string, unknown>>(
         // would bring it back to life under the same cookie. Re-read it and
         // drop the new tokens if it is gone.
         const current = await sessionStore.get(`session:${sessionId}`)
-        if (!current || current._type !== 'session') {
+        if (!isSessionRecord<TUser>(current)) {
           return { type: 'unauthenticated' }
         }
 
-        // Capture previous expiresAt before overwriting, for onRefresh hook.
-        const previousExpiresAt = session.expiresAt
-        // Update the session in KV with new tokens and new expiresAt
-        session.accessToken = result.access_token
-        if (result.refresh_token) {
-          session.refreshToken = result.refresh_token
+        // A new object, so `session` is only replaced once the write has
+        // succeeded: if `set` throws, the catch below still sees the old
+        // tokens.
+        const refreshed: Session<TUser> = {
+          ...session,
+          accessToken: result.access_token,
+          refreshToken: result.refresh_token ?? session.refreshToken,
+          expiresAt: Math.floor(Date.now() / 1000) + (result.expires_in || 3600),
         }
-        session.expiresAt = Math.floor(Date.now() / 1000) + (result.expires_in || 3600)
 
-        await sessionStore.set(`session:${sessionId}`, session, config.sessionTtlSeconds ?? 30 * 24 * 60 * 60) // 30 days, matches initial session TTL
+        // Keep the stored session's lifetime in step with the cookie, which
+        // was set once at login and is not re-issued here: store it only for
+        // what is left of the session TTL, not a fresh full TTL. Otherwise
+        // every refresh would extend the record past the cookie, for as long
+        // as anyone holding the session id keeps using it.
+        const sessionTtl = config.sessionTtlSeconds ?? 30 * 24 * 60 * 60
+        const remainingTtl = Math.max(60, session.createdAt + sessionTtl - Math.floor(Date.now() / 1000))
+        await sessionStore.set(`session:${sessionId}`, refreshed, remainingTtl)
+
+        const previousExpiresAt = session.expiresAt
+        session = refreshed
 
         if (config.onRefresh) {
           try {
@@ -209,8 +226,9 @@ async function authenticate<TUser extends object = Record<string, unknown>>(
               c,
             })
           } catch (hookErr) {
-            const handler = config.onError ?? ((e: unknown) => console.error('Bezzie: onRefresh hook threw:', e instanceof Error ? e.message : String(e)))
-            handler(hookErr, { hook: 'onRefresh', c })
+            // Never throws, so a failing onError can't turn this good refresh
+            // into a 401 via the catch below.
+            reportHookError(config.onError, hookErr, 'onRefresh', c)
           }
         }
       } catch (err) {
