@@ -132,14 +132,16 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
   /**
    * Session TTL in seconds: a whole number up to 34,560,000 (400 days, the
    * browser limit for a cookie's Max-Age), and at least 60 with the
-   * Cloudflare KV adapter.
+   * Cloudflare KV adapter. Counted from login: a token refresh doesn't
+   * extend it, so the stored session and the cookie expire together.
    * @default 60 * 60 * 24 * 30 (30 days)
    */
   sessionTtlSeconds?: number
 
   /**
-   * PKCE state TTL in seconds: a whole number, at least 60 with the
-   * Cloudflare KV adapter.
+   * PKCE state TTL in seconds: a whole number up to 34,560,000 (400 days),
+   * and at least 60 with the Cloudflare KV adapter. The login's CSRF cookie
+   * lasts as long, so the cookie limit applies.
    * @default 60 * 10 (10 minutes)
    */
   pkceStateTtlSeconds?: number
@@ -251,7 +253,8 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
    * Called at the end of /callback after the session is created.
    * Awaited. If it throws (anything, not only an Error), the login is aborted
    * with a 500 "Login failed", the partial session is deleted and the error is
-   * logged; it reaches neither `onError` nor the app's error handler.
+   * logged; it reaches neither `onError` nor the app's error handler. The
+   * session cookie is set only after it returns.
    * On Workers, use `c.executionCtx.waitUntil()` for non-critical background
    * work. Hono's `executionCtx` throws where there is none (it is never
    * undefined), so `c.executionCtx?.waitUntil()` doesn't guard against that.
@@ -273,9 +276,11 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
   /**
    * Called when onRefresh or onLogout throws, with whatever was thrown.
    * Defaults to console.error. An onLogin error aborts the login instead
-   * (see `onLogin`) and is not passed here.
+   * (see `onLogin`) and is not passed here. Awaited, like the other hooks.
+   * If onError itself throws (or returns a promise that rejects), that is
+   * logged too: it can't fail the refresh or logout.
    */
-  onError?: (err: unknown, ctx: HookErrorContext) => void
+  onError?: (err: unknown, ctx: HookErrorContext) => Promise<void> | void
 
   /**
    * Flood and quota protection on bezzie's own auth routes (`/auth/login`,

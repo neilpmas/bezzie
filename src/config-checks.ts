@@ -6,7 +6,8 @@ import type { BezzieConfig } from './index.js'
 const COOKIE_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 
 // Browsers cap a cookie's Max-Age at 400 days, and Hono's setCookie throws
-// above it, which would turn every /callback into a 500.
+// above it, which would turn every /callback (session cookie) or /login
+// (CSRF cookie) into a 500.
 const MAX_COOKIE_SECONDS = 400 * 24 * 60 * 60
 // Workers KV rejects a TTL that doesn't fit in a signed 32-bit integer.
 const MAX_TTL_SECONDS = 2_147_483_647
@@ -42,7 +43,8 @@ export function checkConfig<TUser extends object>(config: BezzieConfig<TUser>): 
   }
 
   wholeSeconds('sessionTtlSeconds', config.sessionTtlSeconds, MAX_COOKIE_SECONDS)
-  wholeSeconds('pkceStateTtlSeconds', config.pkceStateTtlSeconds, MAX_TTL_SECONDS)
+  // Also the login CSRF cookie's Max-Age, so the same 400-day cap.
+  wholeSeconds('pkceStateTtlSeconds', config.pkceStateTtlSeconds, MAX_COOKIE_SECONDS)
   if (config.refreshBufferSeconds !== undefined &&
       !(Number.isFinite(config.refreshBufferSeconds) && config.refreshBufferSeconds >= 0)) {
     fail('refreshBufferSeconds must be a finite number of seconds, 0 or more')

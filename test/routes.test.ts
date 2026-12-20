@@ -966,7 +966,8 @@ describe('OAuth Routes', () => {
         mockAs as oauth.AuthorizationServer
       )
 
-      const res = await customApp.request('/logout', { method: 'POST' })
+      await adapter.set('session:lo1', { _type: 'session', accessToken: 'a', user: { sub: 'u1' }, createdAt: Math.floor(Date.now() / 1000), expiresAt: Math.floor(Date.now() / 1000) + 3600 }, 3600)
+      const res = await customApp.request('/logout', { method: 'POST', headers: { Cookie: '__Host-session=lo1' } })
 
       expect(res.status).toBe(302)
       const location = (res.headers as Headers).get('Location')
@@ -988,8 +989,9 @@ describe('OAuth Routes', () => {
         mockAs as oauth.AuthorizationServer
       )
 
+      await adapter.set('session:lo1', { _type: 'session', accessToken: 'a', user: { sub: 'u1' }, createdAt: Math.floor(Date.now() / 1000), expiresAt: Math.floor(Date.now() / 1000) + 3600 }, 3600)
       // noinspection JSVoidFunctionReturnValueUsed
-      const res = await app.request('/logout', { method: 'POST' })
+      const res = await app.request('/logout', { method: 'POST', headers: { Cookie: '__Host-session=lo1' } })
 
       expect(res.status).toBe(302)
       const location = (res.headers as Headers).get('Location')

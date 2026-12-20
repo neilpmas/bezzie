@@ -140,15 +140,16 @@ describe('createBezzie config checks', () => {
       ['sessionTtlSeconds', 0.5, 34560000],
       // Over the browsers' (and Hono's) 400-day cookie limit: every /callback would 500.
       ['sessionTtlSeconds', 34560001, 34560000],
-      ['pkceStateTtlSeconds', NaN, 2147483647],
-      ['pkceStateTtlSeconds', '600', 2147483647],
-      ['pkceStateTtlSeconds', 2147483648, 2147483647],
+      ['pkceStateTtlSeconds', NaN, 34560000],
+      ['pkceStateTtlSeconds', '600', 34560000],
+      // Also the CSRF cookie's Max-Age: over 400 days every /login would 500.
+      ['pkceStateTtlSeconds', 34560001, 34560000],
     ])('rejects %s = %o', (key, value, max) => {
       expectConfigError({ [key]: value }, `${key} must be a whole number of seconds from 1 to ${max}`)
     })
 
     it('accepts the largest values', () => {
-      expect(create({ sessionTtlSeconds: 34560000, pkceStateTtlSeconds: 2147483647 })).not.toThrow()
+      expect(create({ sessionTtlSeconds: 34560000, pkceStateTtlSeconds: 34560000 })).not.toThrow()
     })
 
     it.each([NaN, -1, Infinity])('rejects refreshBufferSeconds = %o', (value) => {

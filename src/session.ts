@@ -51,4 +51,27 @@ export interface Session<TUser extends object = Record<string, unknown>> {
  */
 export type StoredSession<TUser extends object = Record<string, unknown>> = Session<TUser>
 
+/**
+ * True if a value read from the adapter under a `session:` key is a session
+ * bezzie can use: an allow-list, so anything else under that key (corrupt
+ * JSON, a record from another app sharing the namespace) is not one.
+ * @internal
+ */
+export function isSessionRecord<TUser extends object>(value: unknown): value is Session<TUser> {
+  if (typeof value !== 'object' || value === null) return false
+  const v = value as Record<string, unknown>
+  const user = v.user as Record<string, unknown> | null | undefined
+  return (
+    v._type === 'session' &&
+    typeof v.accessToken === 'string' &&
+    (v.refreshToken === undefined || typeof v.refreshToken === 'string') &&
+    (v.idToken === undefined || typeof v.idToken === 'string') &&
+    Number.isFinite(v.createdAt) &&
+    Number.isFinite(v.expiresAt) &&
+    typeof user === 'object' &&
+    user !== null &&
+    typeof user.sub === 'string'
+  )
+}
+
 export * from './adapters/index.js'

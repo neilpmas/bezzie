@@ -2,7 +2,8 @@ import type { Context } from 'hono'
 import { getCookie, deleteCookie } from 'hono/cookie'
 import * as oauth from 'oauth4webapi'
 import { getAuthorizationServer, type DiscoveryCache } from './discovery.js'
-import type { Session } from './session.js'
+import { isSessionRecord, type Session } from './session.js'
+import { reportHookError } from './hook-errors.js'
 import type { ResolvedBezzieConfig } from './index.js'
 
 /**
@@ -27,7 +28,9 @@ export interface EndedSession<TUser extends object> {
 /**
  * Ends the request's session locally: deletes it from the adapter, runs
  * `onLogout` (errors routed to `onError`), and clears the session cookie.
- * Never talks to the IdP, so it cannot fail on a discovery outage.
+ * Never talks to the IdP, so it cannot fail on a discovery outage. A cookie
+ * with nothing stored under it costs no adapter delete (`/logout` is not
+ * rate-limited, and a KV delete is a billed write).
  */
 export async function endLocalSession<TUser extends object>(
   c: Context,
@@ -39,30 +42,38 @@ export async function endLocalSession<TUser extends object>(
   if (sessionId) {
     ended.sessionId = sessionId
     const session = await config.adapter.get(`session:${sessionId}`)
-    if (session && session._type === 'session') {
+    if (isSessionRecord<TUser>(session)) {
       ended.user = session.user
       ended.idToken = session.idToken
       ended.refreshToken = session.refreshToken
     }
-    await config.adapter.delete(`session:${sessionId}`)
+    if (session !== null && session !== undefined) {
+      await config.adapter.delete(`session:${sessionId}`)
+    }
 
     if (config.onLogout && ended.user) {
       try {
         await config.onLogout({ user: ended.user, sessionId, c })
       } catch (err) {
-        const handler = config.onError ?? ((e: unknown) => console.error('Bezzie: onLogout hook threw:', e instanceof Error ? e.message : String(e)))
-        handler(err, { hook: 'onLogout', c })
+        // Never throws, so a failing onError can't skip clearing the cookie.
+        await reportHookError(config.onError, err, 'onLogout', c)
       }
     }
   }
 
-  // Cleared even without a live session, so a stale cookie never lingers.
-  deleteCookie(c, sessionCookieName(config), {
-    path: '/',
-    secure: config.secureCookies !== false,
-    httpOnly: true,
-    sameSite: 'Lax',
-  })
+  // Cleared whenever the request carried the cookie, even with no live
+  // session behind it, so a stale cookie never lingers. Not without one: a
+  // cross-site form POST arrives without the SameSite=Lax cookie, and a
+  // clearing Set-Cookie on that response would still be applied, letting any
+  // site sign the user out.
+  if (sessionId !== undefined) {
+    deleteCookie(c, sessionCookieName(config), {
+      path: '/',
+      secure: config.secureCookies !== false,
+      httpOnly: true,
+      sameSite: 'Lax',
+    })
+  }
 
   return ended
 }
