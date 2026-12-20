@@ -105,7 +105,7 @@ This gives you:
 |---|---|
 | `GET /auth/login` | Redirects to provider, initiates Authorization Code + PKCE flow. Supports `?returnTo=/path` query param for post-login redirect; falls back to `defaultReturnTo` (default `/`). Passes through any query parameters listed in `loginParams`. |
 | `GET /auth/callback` | Exchanges code for tokens, stores session in KV, sets cookie. |
-| `POST /auth/logout` | Clears session, clears cookie, revokes the refresh token, redirects to provider logout. If the provider can't be reached, the local session is still cleared and it returns a 502 explaining that the user is still signed in at the provider. With no live session it only clears the cookie and redirects to `/`, without contacting the provider. |
+| `POST /auth/logout` | Clears session, clears cookie, revokes the refresh token, redirects to provider logout. If the provider can't be reached, the local session is still cleared and it returns a 502 explaining that the user is still signed in at the provider. With no live session it redirects to `/` without contacting the provider (clearing the cookie if one was sent). So a user whose session here has already ended, for example after the 90-day limit, isn't signed out at the provider by this: on a shared computer, signing in again may not ask for a password. |
 
 ---
 
@@ -334,15 +334,15 @@ adapter: memoryAdapter()
 | `secureCookies` | `boolean` | `true` | When `false`, drops the `Secure` flag and `__Host-` prefix from bezzie's default cookie names — for plain-HTTP localhost development. Never disable in production. |
 | `defaultReturnTo` | `string` | `'/'` | Post-login redirect when no `?returnTo` query param is given. Must be a relative path. |
 | `sessionTtlSeconds` | `number` | `2592000` (30 days) | Session TTL in seconds (at most 400 days), counted from login. A token refresh doesn't extend it. |
-| `pkceStateTtlSeconds` | `number` | `600` (10 minutes) | How long a started login can be completed, in seconds. The login's CSRF cookie lasts as long. |
+| `pkceStateTtlSeconds` | `number` | `600` (10 minutes) | How long a started login can be completed, in seconds (at most 400 days). The login's CSRF cookie lasts as long. |
 | `refreshBufferSeconds` | `number` | `60` | Seconds before access token expiry to trigger a refresh |
 | `validateAccessToken` | `boolean` | `true` | Whether to check the access token JWT against the IdP's JWKS. Diagnostic only: a failed check (including opaque tokens) is logged once and the session is still trusted, so your upstream APIs must validate the token themselves |
 | `mapClaims` | `(claims) => TUser` | — | Map raw ID token claims to your user type. Throw to abort login. |
 | `providerOverrides` | `object` | — | Hard overrides for provider values (`logoutUrl`, `tokenEndpoint`) |
-| `onLogin` | `(ctx) => void` | — | Called after session is created. Throw to abort login. |
+| `onLogin` | `(ctx) => void` | — | Called after session is created. Throw to abort login. The session cookie is set only after it returns. |
 | `onRefresh` | `(ctx) => void` | — | Called after token refresh. Errors routed to `onError`. |
 | `onLogout` | `(ctx) => void` | — | Called after the session is deleted, by `/auth/logout` or `auth.endSession()`. Errors routed to `onError`. |
-| `onError` | `(err, ctx) => void` | `console.error` | Handler for non-fatal hook errors. If it throws, that is logged too: it can't fail the refresh or logout. |
+| `onError` | `(err, ctx) => void` | `console.error` | Handler for non-fatal hook errors. Awaited. If it throws or rejects, that is logged too: it can't fail the refresh or logout. |
 | `rateLimit` | `object` | `{ enabled: true, limit: 10, windowSeconds: 120, trustProxyHeaders: false }` (+ optional `store`) | Flood/quota protection on `/login` and `/callback`. See [Security](#security). |
 
 `createBezzie()` checks the config and throws a `ConfigError` at startup rather than failing on a later request. Beyond the required options, it rejects:
@@ -350,7 +350,7 @@ adapter: memoryAdapter()
 - an invalid `cookieName`, or a `__Host-`/`__Secure-` one with `secureCookies: false`
 - `routes` paths that aren't paths starting with `/` or that contain `?` or `#`, and a `loginPath` that isn't a relative path
 - `providerOverrides` URLs that aren't https strings
-- `sessionTtlSeconds` that isn't a whole number from 1 to 34,560,000 (400 days, the browser cookie limit), and `pkceStateTtlSeconds` that isn't a whole number of seconds; with the Cloudflare KV adapter, either one below 60 (KV's minimum)
+- `sessionTtlSeconds` that isn't a whole number from 1 to 34,560,000 (400 days, the browser cookie limit), and `pkceStateTtlSeconds` that isn't one either (it is also the login CSRF cookie's lifetime); with the Cloudflare KV adapter, either one below 60 (KV's minimum)
 - `refreshBufferSeconds` that isn't a finite number, 0 or more
 - `rateLimit.limit` and `windowSeconds` that aren't whole numbers, 1 or more, unless `rateLimit.enabled` is `false` (`NaN` would silently turn rate limiting off). `auth.rateLimiter()` checks its `limit` and `windowSeconds` the same way.
 - `scopes` without `openid`

@@ -56,18 +56,24 @@ export async function endLocalSession<TUser extends object>(
         await config.onLogout({ user: ended.user, sessionId, c })
       } catch (err) {
         // Never throws, so a failing onError can't skip clearing the cookie.
-        reportHookError(config.onError, err, 'onLogout', c)
+        await reportHookError(config.onError, err, 'onLogout', c)
       }
     }
   }
 
-  // Cleared even without a live session, so a stale cookie never lingers.
-  deleteCookie(c, sessionCookieName(config), {
-    path: '/',
-    secure: config.secureCookies !== false,
-    httpOnly: true,
-    sameSite: 'Lax',
-  })
+  // Cleared whenever the request carried the cookie, even with no live
+  // session behind it, so a stale cookie never lingers. Not without one: a
+  // cross-site form POST arrives without the SameSite=Lax cookie, and a
+  // clearing Set-Cookie on that response would still be applied, letting any
+  // site sign the user out.
+  if (sessionId !== undefined) {
+    deleteCookie(c, sessionCookieName(config), {
+      path: '/',
+      secure: config.secureCookies !== false,
+      httpOnly: true,
+      sameSite: 'Lax',
+    })
+  }
 
   return ended
 }

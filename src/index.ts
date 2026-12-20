@@ -139,8 +139,9 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
   sessionTtlSeconds?: number
 
   /**
-   * PKCE state TTL in seconds: a whole number, at least 60 with the
-   * Cloudflare KV adapter. The login's CSRF cookie lasts as long.
+   * PKCE state TTL in seconds: a whole number up to 34,560,000 (400 days),
+   * and at least 60 with the Cloudflare KV adapter. The login's CSRF cookie
+   * lasts as long, so the cookie limit applies.
    * @default 60 * 10 (10 minutes)
    */
   pkceStateTtlSeconds?: number
@@ -275,11 +276,11 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
   /**
    * Called when onRefresh or onLogout throws, with whatever was thrown.
    * Defaults to console.error. An onLogin error aborts the login instead
-   * (see `onLogin`) and is not passed here. If onError itself throws (or
-   * returns a promise that rejects), that is logged too: it can't fail the
-   * refresh or logout.
+   * (see `onLogin`) and is not passed here. Awaited, like the other hooks.
+   * If onError itself throws (or returns a promise that rejects), that is
+   * logged too: it can't fail the refresh or logout.
    */
-  onError?: (err: unknown, ctx: HookErrorContext) => void
+  onError?: (err: unknown, ctx: HookErrorContext) => Promise<void> | void
 
   /**
    * Flood and quota protection on bezzie's own auth routes (`/auth/login`,

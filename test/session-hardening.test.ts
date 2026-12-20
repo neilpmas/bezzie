@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { Hono } from 'hono'
 import * as oauth from 'oauth4webapi'
-import { createBezzie, MemoryAdapter, type BezzieConfig, type PKCEState, type Session, type Variables } from '../src'
+import { createBezzie, cloudflareKVAdapter, MemoryAdapter, type BezzieConfig, type CloudflareKVBinding, type PKCEState, type Session, type Variables } from '../src'
 import { adapterFactory } from './helpers'
 
 vi.mock('oauth4webapi', async () => {
@@ -94,6 +94,8 @@ describe('only a well-formed session authenticates (s2-3)', () => {
     ['no user', { ...session(), user: undefined }],
     ['a user without sub', { ...session(), user: { email: 'a@b.c' } }],
     ['no accessToken', { ...session(), accessToken: undefined }],
+    ['a non-string refreshToken', { ...session(), refreshToken: { bad: true } }],
+    ['a non-string idToken', { ...session(), idToken: 42 }],
     ['a plain string', 'session'],
   ])('a record with %s is a 401', async (_label, record) => {
     const app = setup()
@@ -145,7 +147,7 @@ describe('a concurrently refreshed session is used only if its token is unexpire
 describe('a failing onError cannot undo a refresh or a logout (s2-8)', () => {
   const failures: [string, () => void][] = [
     ['throws', () => { throw new Error('onError broke') }],
-    ['rejects', () => Promise.reject(new Error('onError broke')) as unknown as void],
+    ['rejects', () => Promise.reject(new Error('onError broke'))],
   ]
 
   it.each(failures)('onRefresh throws and onError %s: the request still succeeds with the new token', async (_label, onError) => {
@@ -196,19 +198,60 @@ describe('a refresh keeps the stored session in step with the cookie (s2-9)', ()
     expect(ttl).toBeLessThanOrEqual(20 * DAY)
   })
 
-  it('never stores for less than 60 seconds (the KV minimum)', async () => {
+  it('stores for what is left even under a minute, on adapters without a minimum', async () => {
     const app = setup({ sessionTtlSeconds: 7 * DAY })
     await adapter.set('session:sid', session({ refreshToken: 'rt', createdAt: now() - 7 * DAY + 10, expiresAt: now() - 10 }), 3600)
     refreshReturns('fresh')
     const set = vi.spyOn(adapter, 'set')
 
     expect((await app.request('/api/me', { headers: cookie })).status).toBe(200)
-    expect(set.mock.calls[0][2]).toBe(60)
+    const ttl = set.mock.calls[0][2] as number
+    expect(ttl).toBeGreaterThanOrEqual(8)
+    expect(ttl).toBeLessThanOrEqual(10)
+  })
+
+  it('never stores for less than 60 seconds on Cloudflare KV (its minimum)', async () => {
+    const puts: { key: string; ttl?: number }[] = []
+    const store = new Map<string, string>()
+    const kv: CloudflareKVBinding = {
+      get: async (key) => (store.has(key) ? JSON.parse(store.get(key)!) : null),
+      put: async (key, value, options) => { store.set(key, value); puts.push({ key, ttl: options?.expirationTtl }) },
+      delete: async (key) => { store.delete(key) },
+    }
+    store.set('session:sid', JSON.stringify(session({ refreshToken: 'rt', createdAt: now() - 7 * DAY + 10, expiresAt: now() - 10 })))
+    const app = setup({ sessionTtlSeconds: 7 * DAY, adapter: cloudflareKVAdapter(kv) })
+    refreshReturns('fresh')
+
+    expect((await app.request('/api/me', { headers: cookie })).status).toBe(200)
+    expect(puts).toEqual([{ key: 'session:sid', ttl: 60 }])
+  })
+
+  it('a whole number, never more than the TTL, even with a fractional or future createdAt', async () => {
+    const app = setup({ sessionTtlSeconds: 30 * DAY })
+    await adapter.set('session:sid', session({ refreshToken: 'rt', createdAt: now() + 5 * DAY + 0.5, expiresAt: now() - 10 }), 3600)
+    refreshReturns('fresh')
+    const set = vi.spyOn(adapter, 'set')
+
+    expect((await app.request('/api/me', { headers: cookie })).status).toBe(200)
+    expect(set.mock.calls[0][2]).toBe(30 * DAY)
+  })
+
+  it('a session past sessionTtlSeconds is expired before any refresh, even if still stored', async () => {
+    // e.g. sessionTtlSeconds lowered on redeploy, or a lagging KV delete.
+    const app = setup({ sessionTtlSeconds: 7 * DAY })
+    await adapter.set('session:sid', session({ refreshToken: 'rt', createdAt: now() - 10 * DAY, expiresAt: now() - 10 }), 3600)
+    refreshReturns('fresh')
+
+    const res = await app.request('/api/me', { headers: cookie })
+    expect(res.status).toBe(302)
+    expect(res.headers.get('Location')).toBe('/auth/login')
+    expect(oauth.refreshTokenGrantRequest).not.toHaveBeenCalled()
+    expect(await adapter.get('session:sid')).toBeNull()
   })
 })
 
 describe('/logout without a live session (s1-1, s2-7)', () => {
-  it('with no cookie: redirects home, without discovery, an adapter delete or the IdP', async () => {
+  it('with no cookie (as from a cross-site form): redirects home, and changes nothing', async () => {
     const app = setup()
     const del = vi.spyOn(adapter, 'delete')
 
@@ -217,6 +260,9 @@ describe('/logout without a live session (s1-1, s2-7)', () => {
     expect(res.headers.get('Location')).toBe('/')
     expect(del).not.toHaveBeenCalled()
     expect(oauth.discoveryRequest).not.toHaveBeenCalled()
+    // No clearing Set-Cookie: browsers apply one on a cross-site top-level
+    // POST response, which would still sign the user out of the app.
+    expect(setCookies(res).filter((c) => c.startsWith('__Host-session='))).toEqual([])
   })
 
   it('with a cookie for an unknown session: no adapter delete, cookie cleared, redirects home', async () => {
@@ -298,5 +344,106 @@ describe('a failed onLogin never sends the new session cookie (s1-8)', () => {
     expect(sessionCookie).toMatch(/^__Host-session=[0-9a-f]{32};/)
     const sessionId = sessionCookie!.slice('__Host-session='.length, sessionCookie!.indexOf(';'))
     expect(onLogin.mock.calls[0][0].sessionId).toBe(sessionId)
+  })
+})
+
+describe('hook errors that cannot be turned into a string (s2-8)', () => {
+  const unprintable = () => Object.create(null) as unknown
+
+  it('onRefresh throwing one, with no onError: the refresh still succeeds', async () => {
+    const app = setup({ onRefresh: () => { throw unprintable() } })
+    await adapter.set('session:sid', session({ accessToken: 'old', refreshToken: 'rt', expiresAt: now() - 10 }), 3600)
+    refreshReturns('fresh')
+
+    const res = await app.request('/api/me', { headers: cookie })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ sub: 'u1', token: 'fresh' })
+  })
+
+  it.each([
+    ['throws', () => { throw unprintable() }],
+    ['rejects', async () => { throw unprintable() }],
+  ])('onLogout throwing one and onError that %s: logout still clears the cookie', async (_label, onError) => {
+    const app = setup({ onLogout: () => { throw unprintable() }, onError })
+    await adapter.set('session:sid', session(), 3600)
+
+    const res = await app.request('/auth/logout', { method: 'POST', headers: cookie })
+    expect(res.status).toBe(302)
+    expect(setCookies(res).some((c) => c.startsWith('__Host-session=;'))).toBe(true)
+  })
+})
+
+describe('onError is awaited', () => {
+  it('an async onError finishes before the response', async () => {
+    let finished = false
+    const onError = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      finished = true
+    }
+    const app = setup({ onLogout: () => { throw new Error('hook') }, onError })
+    await adapter.set('session:sid', session(), 3600)
+
+    await app.request('/auth/logout', { method: 'POST', headers: cookie })
+    expect(finished).toBe(true)
+  })
+})
+
+describe('auth.endSession(c) (A7)', () => {
+  function endSessionApp(overrides: Partial<BezzieConfig> = {}) {
+    const auth = createBezzie({
+      issuer,
+      clientId: 'client',
+      clientSecret: 'secret',
+      adapter: adapterFactory(adapter),
+      baseUrl: 'https://app.test.com',
+      rateLimit: { enabled: false },
+      ...overrides,
+    })
+    const app = new Hono()
+    app.post('/account/delete', async (c) => c.json({ ended: await auth.endSession(c, { revoke: false }) }))
+    return app
+  }
+
+  it('with no cookie: false, no adapter delete, no clearing cookie', async () => {
+    const app = endSessionApp()
+    const del = vi.spyOn(adapter, 'delete')
+
+    const res = await app.request('/account/delete', { method: 'POST' })
+    expect(await res.json()).toEqual({ ended: false })
+    expect(del).not.toHaveBeenCalled()
+    expect(setCookies(res)).toEqual([])
+  })
+
+  it('with a cookie for an unknown session: false, no adapter delete, cookie cleared', async () => {
+    const app = endSessionApp()
+    const del = vi.spyOn(adapter, 'delete')
+
+    const res = await app.request('/account/delete', { method: 'POST', headers: cookie })
+    expect(await res.json()).toEqual({ ended: false })
+    expect(del).not.toHaveBeenCalled()
+    expect(setCookies(res).some((c) => c.startsWith('__Host-session=;'))).toBe(true)
+  })
+
+  it('with a malformed record: false, the record deleted, onLogout not called', async () => {
+    const onLogout = vi.fn()
+    const app = endSessionApp({ onLogout })
+    await adapter.set('session:sid', { _type: 'session' } as unknown as Session, 3600)
+
+    const res = await app.request('/account/delete', { method: 'POST', headers: cookie })
+    expect(await res.json()).toEqual({ ended: false })
+    expect(await adapter.get('session:sid')).toBeNull()
+    expect(onLogout).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['throws', () => { throw new Error('onError broke') }],
+    ['rejects', async () => { throw new Error('onError broke') }],
+  ])('onLogout throws and onError %s: true, and the cookie is cleared', async (_label, onError) => {
+    const app = endSessionApp({ onLogout: () => { throw new Error('hook') }, onError })
+    await adapter.set('session:sid', session(), 3600)
+
+    const res = await app.request('/account/delete', { method: 'POST', headers: cookie })
+    expect(await res.json()).toEqual({ ended: true })
+    expect(setCookies(res).some((c) => c.startsWith('__Host-session=;'))).toBe(true)
   })
 })

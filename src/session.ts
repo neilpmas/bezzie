@@ -64,6 +64,8 @@ export function isSessionRecord<TUser extends object>(value: unknown): value is 
   return (
     v._type === 'session' &&
     typeof v.accessToken === 'string' &&
+    (v.refreshToken === undefined || typeof v.refreshToken === 'string') &&
+    (v.idToken === undefined || typeof v.idToken === 'string') &&
     Number.isFinite(v.createdAt) &&
     Number.isFinite(v.expiresAt) &&
     typeof user === 'object' &&

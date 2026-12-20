@@ -3,7 +3,7 @@ import { getCookie } from 'hono/cookie'
 import { sessionCookieName } from './teardown.js'
 import * as oauth from 'oauth4webapi'
 import { getAuthorizationServer, type DiscoveryCache } from './discovery.js'
-import { isSessionRecord, type Session, type SessionAdapter } from './session.js'
+import { CloudflareKVAdapter, isSessionRecord, type Session, type SessionAdapter } from './session.js'
 import { reportHookError } from './hook-errors.js'
 import type { ResolvedBezzieConfig } from './index.js'
 import { DiscoveryError } from './errors.js'
@@ -148,9 +148,14 @@ async function authenticate<TUser extends object = Record<string, unknown>>(
     return { type: 'unauthenticated' }
   }
 
-  // 4.5 Check for absolute session expiry (90 days)
+  // 4.5 Check for absolute session expiry: 90 days, or sooner once the
+  // session is past sessionTtlSeconds from login (the cookie's lifetime). The
+  // record can still be readable after that: a KV delete lags, or the app
+  // lowered sessionTtlSeconds since the session was created.
   const MAX_SESSION_AGE = 90 * 24 * 60 * 60 // 90 days
-  if (Math.floor(Date.now() / 1000) - session.createdAt > MAX_SESSION_AGE) {
+  const sessionTtl = config.sessionTtlSeconds ?? 30 * 24 * 60 * 60
+  const sessionAge = Math.floor(Date.now() / 1000) - session.createdAt
+  if (sessionAge > MAX_SESSION_AGE || sessionAge >= sessionTtl) {
     await sessionStore.delete(`session:${sessionId}`)
     return { type: 'expired' }
   }
@@ -208,9 +213,11 @@ async function authenticate<TUser extends object = Record<string, unknown>>(
         // was set once at login and is not re-issued here: store it only for
         // what is left of the session TTL, not a fresh full TTL. Otherwise
         // every refresh would extend the record past the cookie, for as long
-        // as anyone holding the session id keeps using it.
-        const sessionTtl = config.sessionTtlSeconds ?? 30 * 24 * 60 * 60
-        const remainingTtl = Math.max(60, session.createdAt + sessionTtl - Math.floor(Date.now() / 1000))
+        // as anyone holding the session id keeps using it. A whole number of
+        // seconds, at most the TTL, and at least KV's 60-second minimum on KV.
+        const minTtl = sessionStore instanceof CloudflareKVAdapter ? 60 : 1
+        const left = Math.floor(session.createdAt + sessionTtl - Math.floor(Date.now() / 1000))
+        const remainingTtl = Math.min(sessionTtl, Math.max(minTtl, left))
         await sessionStore.set(`session:${sessionId}`, refreshed, remainingTtl)
 
         const previousExpiresAt = session.expiresAt
@@ -228,7 +235,7 @@ async function authenticate<TUser extends object = Record<string, unknown>>(
           } catch (hookErr) {
             // Never throws, so a failing onError can't turn this good refresh
             // into a 401 via the catch below.
-            reportHookError(config.onError, hookErr, 'onRefresh', c)
+            await reportHookError(config.onError, hookErr, 'onRefresh', c)
           }
         }
       } catch (err) {
