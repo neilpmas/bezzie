@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.8.2](https://github.com/neilpmas/bezzie/compare/v1.8.1...v1.8.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* harden session handling ([c085aa8](https://github.com/neilpmas/bezzie/commit/c085aa8410bc8fdf705bd3cd7d008c23190687cc))
+* harden session handling ([7a83508](https://github.com/neilpmas/bezzie/commit/7a835083455f3578426d699e35d15e5efacdc2e0))
+* session hardening review fixes ([b13318d](https://github.com/neilpmas/bezzie/commit/b13318d6ad6cfa9fff1b61bc9f5d907ac163bf5b))
+
 ## [1.8.1](https://github.com/neilpmas/bezzie/compare/v1.8.0...v1.8.1) (2026-12-18)
 
 
