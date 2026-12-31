@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.9.0](https://github.com/neilpmas/bezzie/compare/v1.8.3...v1.9.0) (2026-12-31)
+
+
+### Features
+
+* add redirectOnCallbackError to return failed sign-ins to the app ([7c511c9](https://github.com/neilpmas/bezzie/commit/7c511c9fe8d7f5b26229c17b053e7c2814e62324))
+* add redirectOnCallbackError to return failed sign-ins to the app ([74eb524](https://github.com/neilpmas/bezzie/commit/74eb524eff19427ebb0bf1a376de1f56da2879e6))
+
 ## [1.8.3](https://github.com/neilpmas/bezzie/compare/v1.8.2...v1.8.3) (2026-12-31)
 
 
