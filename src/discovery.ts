@@ -36,10 +36,11 @@ export interface DiscoveryCache {
   jwksCache: oauth.JWKSCacheInput
   /**
    * The fetch in progress, shared by callers that arrive while it runs. It
-   * belongs to the request that started it: on Workers, if that request is
-   * cancelled (the client goes away), its promise may never settle. So it is
-   * trusted only until {@link DISCOVERY_INFLIGHT_MAX_MS} after it started,
-   * and a caller still waiting then makes its own fetch.
+   * belongs to the request that started it: on Workers, if that request ends
+   * first (say, the client goes away), its promise may never settle, or the
+   * runtime rejects it for the others waiting on it. So it is trusted only
+   * until {@link DISCOVERY_INFLIGHT_MAX_MS} after it started, and a caller
+   * still waiting then, or handed the runtime's error, makes its own fetch.
    */
   inflight?: { promise: Promise<oauth.AuthorizationServer>; startedAt: number } | null
   /**
@@ -96,12 +97,19 @@ export async function getAuthorizationServer(
   if (shared) {
     const deadline = shared.startedAt + DISCOVERY_INFLIGHT_MAX_MS
     if (now >= shared.startedAt && now < deadline) {
-      const result = await within(shared.promise, deadline - now)
-      if (result !== TIMED_OUT) return result
+      try {
+        const result = await within(shared.promise, deadline - now)
+        if (result !== TIMED_OUT) return result
+      } catch (error) {
+        // Discovery's own failures are always a DiscoveryError. Anything else
+        // is the runtime saying the request that owned this fetch has ended.
+        if (error instanceof DiscoveryError) throw error
+      }
     }
-    // Abandoned, or from a clock that went backwards: fetch afresh.
+    // Abandoned, dead, or from a clock that went backwards: fetch afresh.
     if (cache.inflight === shared) cache.inflight = null
-    return getAuthorizationServer(config, cache)
+    // `await`, or workerd reports an unhandled rejection if this fails at once.
+    return await getAuthorizationServer(config, cache)
   }
   // A clock that went backwards (now < failedAt) ends the pause rather than
   // stretching it.

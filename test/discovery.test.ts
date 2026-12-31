@@ -252,6 +252,97 @@ describe('Discovery', () => {
       }
     })
 
+    // On Workers, a request waiting on another request's promise is rejected by
+    // the runtime, with an error of its own, when that other request ends first.
+    const crossRequestError = () =>
+      new Error('This promise was created by a request that has since ended, so it can never settle.')
+
+    it('fetches itself when the shared fetch rejects because its request ended', async () => {
+      const cache = createDiscoveryCache()
+      cache.inflight = { promise: Promise.reject(crossRequestError()), startedAt: now }
+      vi.mocked(oauth.processDiscoveryResponse).mockResolvedValueOnce(as(1))
+
+      expect(await getAuthorizationServer(config, cache)).toEqual(as(1))
+      expect(oauth.discoveryRequest).toHaveBeenCalledTimes(1)
+      expect(cache.inflight).toBeNull()
+      expect(cache.failure).toBeNull()
+    })
+
+    it('callers left waiting on a dead shared fetch share one new fetch', async () => {
+      const cache = createDiscoveryCache()
+      let kill!: (error: Error) => void
+      cache.inflight = { promise: new Promise((_, reject) => { kill = reject }), startedAt: now }
+      vi.mocked(oauth.processDiscoveryResponse).mockResolvedValueOnce(as(1))
+
+      const waiting = Promise.all(Array.from({ length: 5 }, () => getAuthorizationServer(config, cache)))
+      kill(crossRequestError())
+
+      expect(await waiting).toEqual(Array.from({ length: 5 }, () => as(1)))
+      expect(oauth.discoveryRequest).toHaveBeenCalledTimes(1)
+      expect(cache.inflight).toBeNull()
+    })
+
+    it('throws a DiscoveryError when the fetch that replaces a dead one fails too', async () => {
+      const cache = createDiscoveryCache()
+      cache.inflight = { promise: Promise.reject(crossRequestError()), startedAt: now }
+      vi.mocked(oauth.discoveryRequest).mockRejectedValueOnce(new Error('down'))
+
+      await expect(getAuthorizationServer(config, cache)).rejects.toBeInstanceOf(DiscoveryError)
+      expect(oauth.discoveryRequest).toHaveBeenCalledTimes(1)
+      expect(cache.inflight).toBeNull()
+    })
+
+    it('serves the stale copy when a refresh dies with its request and the retry fails too', async () => {
+      const cache = createDiscoveryCache()
+      vi.mocked(oauth.processDiscoveryResponse).mockResolvedValueOnce(as(1))
+      await getAuthorizationServer(config, cache)
+
+      now += DISCOVERY_TTL_MS + 1
+      cache.inflight = { promise: Promise.reject(crossRequestError()), startedAt: now }
+      vi.mocked(oauth.discoveryRequest).mockRejectedValueOnce(new Error('down'))
+
+      expect(await getAuthorizationServer(config, cache)).toEqual(as(1))
+      expect(oauth.discoveryRequest).toHaveBeenCalledTimes(2)
+      expect(cache.failure).not.toBeNull()
+      expect(warn).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves no unhandled rejection when the retry fails at once', async () => {
+      const cache = createDiscoveryCache()
+      let kill!: (error: Error) => void
+      cache.inflight = { promise: new Promise((_, reject) => { kill = reject }), startedAt: now }
+      const waiting = getAuthorizationServer(config, cache).catch((error: unknown) => error)
+
+      // Another caller gives up on the shared fetch first, and its own fails.
+      now += DISCOVERY_INFLIGHT_MAX_MS
+      vi.mocked(oauth.discoveryRequest).mockRejectedValueOnce(new Error('down'))
+      await expect(getAuthorizationServer(config, cache)).rejects.toBeInstanceOf(DiscoveryError)
+
+      const unhandled: unknown[] = []
+      const onUnhandled = (event: PromiseRejectionEvent) => {
+        event.preventDefault()
+        unhandled.push(event.reason)
+      }
+      globalThis.addEventListener('unhandledrejection', onUnhandled)
+      try {
+        kill(crossRequestError())
+        expect(await waiting).toBeInstanceOf(DiscoveryError)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      } finally {
+        globalThis.removeEventListener('unhandledrejection', onUnhandled)
+      }
+      expect(unhandled).toEqual([])
+    })
+
+    it('passes on a DiscoveryError from the shared fetch without fetching again', async () => {
+      const cache = createDiscoveryCache()
+      const error = new DiscoveryError('down')
+      cache.inflight = { promise: Promise.reject(error), startedAt: now }
+
+      await expect(getAuthorizationServer(config, cache)).rejects.toBe(error)
+      expect(oauth.discoveryRequest).not.toHaveBeenCalled()
+    })
+
     it('cancels the unread body of a failed (non-200) discovery response', async () => {
       const cache = createDiscoveryCache()
       const response = new Response('<h1>503</h1>', { status: 503 })
