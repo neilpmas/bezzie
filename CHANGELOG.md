@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.3](https://github.com/neilpmas/bezzie/compare/v1.8.2...v1.8.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* refetch discovery when the request that started it has ended ([4c9a000](https://github.com/neilpmas/bezzie/commit/4c9a0000015a9c55d758038aeac3da452956bc1b))
+* refetch discovery when the request that started it has ended ([1ae545b](https://github.com/neilpmas/bezzie/commit/1ae545b7038da90a68f560bc844cd37583005421))
+
 ## [1.8.2](https://github.com/neilpmas/bezzie/compare/v1.8.1...v1.8.2) (2026-12-20)
 
 
