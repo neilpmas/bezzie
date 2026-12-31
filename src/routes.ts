@@ -28,6 +28,37 @@ const INTERACTION_ERRORS = new Set([
 ])
 
 /**
+ * The `auth_error` codes a failed `/auth/callback` can send to the app. More
+ * may be added in a minor release, so handle an unknown one as
+ * `authentication_failed`.
+ */
+export type CallbackErrorCode =
+  // From the provider.
+  | 'access_denied'
+  | 'temporarily_unavailable'
+  | 'server_error'
+  | 'login_required'
+  | 'interaction_required'
+  | 'consent_required'
+  | 'account_selection_required'
+  // From bezzie.
+  | 'expired_state'
+  | 'provider_unavailable'
+  | 'login_rejected'
+  | 'authentication_failed'
+
+/**
+ * The code for a provider's `error` value. It comes from the query string, so
+ * anything not listed becomes `authentication_failed`: a page only ever sees
+ * documented codes.
+ */
+function providerErrorCode(error: string): CallbackErrorCode {
+  return CALLBACK_ERROR_MESSAGES.has(error) || INTERACTION_ERRORS.has(error)
+    ? (error as CallbackErrorCode)
+    : 'authentication_failed'
+}
+
+/**
  * Adds `auth_error=<error>` to a safe relative path, keeping its query and
  * fragment. Plain string work, not `new URL()`: URL parsing normalizes dot
  * segments, so `/.//evil.example` would come back as `//evil.example`, which
@@ -234,6 +265,37 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
     return c.redirect(authorizationUrl.toString())
   })
 
+  /**
+   * Where to send the browser with `auth_error`. returnTo can be up to the
+   * length limit already; if adding the error pushes it over, fall back to
+   * defaultReturnTo, then to '/'. The error is always kept: a page that starts
+   * logins by itself needs it to stop. Skips bezzie's own login and callback,
+   * which would start another login or fail again rather than show the error.
+   */
+  const authErrorTarget = (c: Context, error: CallbackErrorCode, returnTo?: string): string => {
+    const ownPaths = [c.req.path, config.routes?.login ?? '/auth/login']
+    return [returnTo, config.defaultReturnTo]
+      .filter((path): path is string =>
+        isSafeRelativePath(path) && !ownPaths.includes(new URL(path, config.baseUrl).pathname))
+      .map((path) => withAuthError(path, error))
+      .find((path) => isSafeRelativePath(path)) ?? `/?auth_error=${error}`
+  }
+
+  /**
+   * Ends a failed callback: a plain-text page, or with `redirectOnCallbackError`
+   * a redirect into the app. Pass `returnTo` only once the CSRF cookie has
+   * shown that this browser started the login.
+   */
+  const failCallback = (
+    c: Context,
+    page: { text: string; status: 400 | 500 | 502 },
+    error: CallbackErrorCode,
+    returnTo?: string
+  ): Response =>
+    config.redirectOnCallbackError === true
+      ? c.redirect(authErrorTarget(c, error, returnTo))
+      : c.text(page.text, page.status)
+
   router.get(config.routes?.callback ?? '/callback', async (c) => {
     const error = c.req.query('error')
     if (error) {
@@ -262,40 +324,41 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
       // failure the user should see as an error page: send them back to where
       // the login started, with the reason, so the app can offer a normal login.
       if (ownLogin && INTERACTION_ERRORS.has(error)) {
-        // returnTo can be up to the length limit already; if adding the error
-        // pushes it over, fall back to defaultReturnTo, then to '/'. The
-        // error is always kept: a page using prompt=none needs it to stop.
-        const candidates = [isSafeRelativePath(returnTo) ? returnTo : undefined, config.defaultReturnTo, '/']
-        const target = candidates
-          .filter((path): path is string => path !== undefined)
-          .map((path) => withAuthError(path, error))
-          .find((path) => isSafeRelativePath(path)) ?? `/?auth_error=${encodeURIComponent(error)}`
-        return c.redirect(target)
+        return c.redirect(authErrorTarget(c, providerErrorCode(error), returnTo))
       }
-      return c.text(CALLBACK_ERROR_MESSAGES.get(error) ?? 'Authentication failed.', 400)
+      return failCallback(
+        c,
+        { text: CALLBACK_ERROR_MESSAGES.get(error) ?? 'Authentication failed.', status: 400 },
+        providerErrorCode(error),
+        returnTo
+      )
     }
+    const fail = (text: string, status: 400 | 500 | 502, error: CallbackErrorCode, returnTo?: string) =>
+      failCallback(c, { text, status }, error, returnTo)
     const state = c.req.query('state')
     const code = c.req.query('code')
 
     if (!state || !code) {
-      return c.text('Missing state or code', 400)
+      return fail('Missing state or code', 400, 'authentication_failed')
     }
 
     const stored = await config.adapter.get(`pkce:${state}`) as PKCEState
     if (!stored) {
-      return c.text('Invalid or expired state', 400)
+      return fail('Invalid or expired state', 400, 'expired_state')
     }
     const { codeVerifier, returnTo, csrfToken: storedCsrfToken, nonce: storedNonce } = stored
 
     if (!codeVerifier || codeVerifier.length < 43) {
-      return c.text('Invalid PKCE state', 400)
+      return fail('Invalid PKCE state', 400, 'authentication_failed')
     }
 
     // Login-CSRF protection (S4): the cookie set at /login must match the
     // csrfToken stored alongside the PKCE state in KV.
     const cookieCsrfToken = getCookie(c, pkceCookieName)
     if (!cookieCsrfToken || !storedCsrfToken || cookieCsrfToken !== storedCsrfToken) {
-      return c.text('Invalid CSRF token', 400)
+      // `expired_state`: usually the cookie has expired (KV can return the state
+      // a little past its TTL) or a newer login has replaced it.
+      return fail('Invalid CSRF token', 400, 'expired_state')
     }
 
     await config.adapter.delete(`pkce:${state}`)
@@ -316,7 +379,7 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
       as = await getAuthorizationServer(config, cache)
     } catch (err) {
       console.error('Bezzie: OIDC discovery failed during callback:', err instanceof Error ? err.message : String(err))
-      return c.text('Authentication provider unavailable', 502)
+      return fail('Authentication provider unavailable', 502, 'provider_unavailable', returnTo)
     }
 
     const client: oauth.Client = { client_id: config.clientId }
@@ -332,7 +395,7 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
       )
     } catch (err) {
       console.error('Bezzie: authorization response rejected:', err instanceof Error ? err.message : String(err))
-      return c.text('Authentication failed', 400)
+      return fail('Authentication failed', 400, 'authentication_failed', returnTo)
     }
 
     let response: Response
@@ -348,7 +411,7 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
       )
     } catch (err) {
       console.error('Bezzie: token request failed:', err instanceof Error ? err.message : String(err))
-      return c.text('Authentication provider unavailable', 502)
+      return fail('Authentication provider unavailable', 502, 'provider_unavailable', returnTo)
     }
 
     let result: oauth.TokenEndpointResponse
@@ -363,7 +426,7 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
         // Log only the OAuth error code and message: the error object's
         // `cause` can carry the whole token response.
         console.error('Bezzie: OAuth 2.0 token exchange error:', err.error, err.message)
-        return c.text('OAuth 2.0 error', 400)
+        return fail('OAuth 2.0 error', 400, 'authentication_failed', returnTo)
       }
       // Message only: oauth4webapi puts the token response, or the ID token's
       // claims and the expected nonce, in the error's `cause`.
@@ -371,7 +434,9 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
         'Bezzie: processAuthorizationCodeResponse failed (possible nonce mismatch):',
         err instanceof Error ? err.message : String(err)
       )
-      return c.text('Invalid ID token', 400)
+      // A 5xx from the token endpoint lands here too, as a malformed response.
+      const reason = response.status >= 500 ? 'provider_unavailable' : 'authentication_failed'
+      return fail('Invalid ID token', 400, reason, returnTo)
     }
 
     const { access_token, refresh_token, expires_in, id_token } = result
@@ -379,7 +444,7 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
 
     if (!claims) {
       console.error('Bezzie: id_token missing from token response')
-      return c.text('Authentication failed', 500)
+      return fail('Authentication failed', 500, 'authentication_failed', returnTo)
     }
 
     if (!refresh_token) {
@@ -412,7 +477,7 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
           'Bezzie: mapClaims threw, aborting login:',
           err instanceof Error ? err.message : String(err)
         )
-        return c.text('Login failed', 500)
+        return fail('Login failed', 500, 'login_rejected', returnTo)
       }
     } else {
       mappedUser = {
@@ -466,7 +531,7 @@ export function authRoutes<TUser extends object = Record<string, unknown>>(
           'Bezzie: onLogin hook threw, aborting login:',
           err instanceof Error ? err.message : String(err)
         )
-        return c.text('Login failed', 500)
+        return fail('Login failed', 500, 'login_rejected', returnTo)
       }
     }
 
