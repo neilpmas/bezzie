@@ -40,7 +40,7 @@ The core invariant: **access tokens and refresh tokens never leave the Worker**.
 ### Open redirect via `returnTo`
 **Attack:** `?returnTo=https://evil.com` causes a post-login redirect to an attacker-controlled URL.
 
-**Mitigation:** `returnTo` must be a same-origin, path-absolute reference: it has to start with `/`, not `//`, contain no backslashes or control characters (browsers read `/\evil.com` and `/<TAB>/evil.com` as `//evil.com`), stay under 2 KB, and resolve to the same origin when parsed. It is checked when stored at `/login` and again before redirecting at `/callback`. Anything else falls back to `defaultReturnTo`.
+**Mitigation:** `returnTo` must be a same-origin, path-absolute reference: it has to start with `/`, not `//`, contain no backslashes or control characters (browsers read `/\evil.com` and `/<TAB>/evil.com` as `//evil.com`), stay under 2 KB, and resolve to the same origin when parsed. It is checked when stored at `/login` and again before redirecting at `/callback`. Anything else falls back to `defaultReturnTo`. With `redirectOnCallbackError`, a failed callback uses the stored `returnTo` only after the CSRF cookie has matched, and adds an `auth_error` code from a fixed list: other values in the provider's `error` parameter are not passed on.
 
 ### Session fixation
 **Attack:** An attacker pre-plants a session cookie, causes the victim to log in, and then reuses the pre-planted session ID.
@@ -127,6 +127,7 @@ bezzie forwards access tokens to upstream APIs in `Authorization: Bearer` header
 | Client secret security | Store via `wrangler secret` — never in `wrangler.toml` |
 | Upstream token validation | Validate Bearer tokens in every upstream service |
 | `loginParams` | List only parameters any visitor may set; values are not filtered. Check the claims behind tenant or assurance parameters (`organization` → `org_id`, `hd`, `acr_values` → `acr`) in `mapClaims`, or restrict them at the IdP |
+| `auth_error` | Anyone can put it in a link. Match it against the documented codes and never render the raw value |
 | Short access token TTL | Configure 15–60 min at the IdP |
 | HTTPS only | Enforce at Cloudflare — never serve over HTTP in production |
 | Dependency auditing | Run `npm audit` regularly — bezzie itself has minimal dependencies |

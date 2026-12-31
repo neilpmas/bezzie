@@ -170,6 +170,25 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
   defaultReturnTo?: string
 
   /**
+   * Whether a sign-in that fails at `/auth/callback` sends the browser back to
+   * the app with `auth_error=<code>`, instead of ending on a plain-text error
+   * page. If this browser started the login, it goes to that login's
+   * `returnTo`; without one, or if bezzie can't tell (an expired login, or one
+   * started elsewhere), to `defaultReturnTo`, or `/`. It never goes to bezzie's
+   * own login or callback route.
+   *
+   * The codes are in the `CallbackErrorCode` type and the README. More may be
+   * added, so handle an unknown one as `authentication_failed`.
+   *
+   * Any page that starts a login by itself must check for `auth_error` first,
+   * or a login that keeps failing loops. Not redirected: rate limiting (429),
+   * failures at `/auth/login`, and errors thrown by the session adapter (other
+   * than while cleaning up after a provider error).
+   * @default false
+   */
+  redirectOnCallbackError?: boolean
+
+  /**
    * OAuth scopes to request.
    *
    * Providing a value **replaces** the default list entirely — it does not
@@ -208,7 +227,8 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
    * `login_required`, `interaction_required`, `consent_required` or
    * `account_selection_required`, `/auth/callback` redirects to the
    * login's `returnTo` (or `defaultReturnTo`) with `auth_error=<code>`;
-   * other provider errors end on its error page. Bezzie doesn't check the result of
+   * other provider errors end on its error page, unless
+   * `redirectOnCallbackError` is set. Bezzie doesn't check the result of
    * parameters like `organization`, `connection`, `idp`, `kc_idp_hint`,
    * `hd`, `acr_values` or `kc_action`: if you list one, check the matching
    * claim in `mapClaims` or restrict it at the provider.
@@ -241,7 +261,9 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
    * Optional function to map and validate raw ID token claims to TUser.
    * Called in /callback after the ID token is validated.
    * If provided, its return value is used as session.user instead of the raw claims.
-   * If it throws, the login is aborted, the partial session is deleted, and a 500 is returned.
+   * If it throws, the login is aborted, the partial session is deleted, and a 500 is returned
+   * (or a redirect with `auth_error=login_rejected`, with
+   * `redirectOnCallbackError`).
    * Use this to validate claims with Zod or any other schema library.
    *
    * @example
@@ -252,7 +274,8 @@ export interface BezzieConfig<TUser extends object = Record<string, unknown>> {
   /**
    * Called at the end of /callback after the session is created.
    * Awaited. If it throws (anything, not only an Error), the login is aborted
-   * with a 500 "Login failed", the partial session is deleted and the error is
+   * with a 500 "Login failed" (or a redirect with
+   * `auth_error=login_rejected`, with `redirectOnCallbackError`), the partial session is deleted and the error is
    * logged; it reaches neither `onError` nor the app's error handler. The
    * session cookie is set only after it returns.
    * On Workers, use `c.executionCtx.waitUntil()` for non-critical background
@@ -622,6 +645,7 @@ export { CloudflareKVAdapter, RedisAdapter, MemoryAdapter } from './session.js'
 export type { CspContributions, CspPolicy } from './csp.js'
 export { buildCsp } from './csp.js'
 export type { EndSessionOptions } from './teardown.js'
+export type { CallbackErrorCode } from './routes.js'
 export type { RateLimiterOptions, RateLimitStore } from './ratelimit.js'
 export { adapterRateLimitStore } from './ratelimit.js'
 export {

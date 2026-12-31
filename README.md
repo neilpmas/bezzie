@@ -104,7 +104,7 @@ This gives you:
 | Route | Description |
 |---|---|
 | `GET /auth/login` | Redirects to provider, initiates Authorization Code + PKCE flow. Supports `?returnTo=/path` query param for post-login redirect; falls back to `defaultReturnTo` (default `/`). Passes through any query parameters listed in `loginParams`. |
-| `GET /auth/callback` | Exchanges code for tokens, stores session in KV, sets cookie. |
+| `GET /auth/callback` | Exchanges code for tokens, stores session in KV, sets cookie. A failed sign-in ends on a plain error page, or back in your app with [`redirectOnCallbackError`](#when-a-sign-in-fails). |
 | `POST /auth/logout` | Clears session, clears cookie, revokes the refresh token, redirects to provider logout. If the provider can't be reached, the local session is still cleared and it returns a 502 explaining that the user is still signed in at the provider. With no live session it redirects to `/` without contacting the provider (clearing the cookie if one was sent). So a user whose session here has already ended, for example after the 90-day limit, isn't signed out at the provider by this: on a shared computer, signing in again may not ask for a password. |
 
 ---
@@ -129,10 +129,43 @@ const auth = createBezzie({
 Values are passed as given (the first one, if repeated, up to 2048 characters) and checked by the provider; `returnTo` works as before. A parameter already on the provider's authorization URL is never overridden, whatever its case. Names are letters, digits, `_`, `.` and `-`. The query on `/auth/login` must use the name exactly as listed; the reserved-name and duplicate checks ignore case.
 
 **You list names, not values.** The values come from the browser, and anyone can send a link that sets them. So:
-- Listing `prompt` also allows `prompt=none`, a silent login. If the user is signed in at the provider it works like any login. If not, the provider answers `login_required` (or `interaction_required`, `consent_required`, `account_selection_required`), and `/auth/callback` sends the browser back to the login's `returnTo` (or `defaultReturnTo`) with `?auth_error=<code>` added, so the page can offer a normal sign-in. Any other provider error is a plain 400 page.
+- Listing `prompt` also allows `prompt=none`, a silent login. If the user is signed in at the provider it works like any login. If not, the provider answers `login_required` (or `interaction_required`, `consent_required`, `account_selection_required`), and `/auth/callback` sends the browser back to the login's `returnTo` (or `defaultReturnTo`) with `?auth_error=<code>` added, so the page can offer a normal sign-in. Any other provider error is a plain 400 page, unless you set [`redirectOnCallbackError`](#when-a-sign-in-fails).
 - Bezzie doesn't check what parameters like `organization`, `connection`, `idp`, `kc_idp_hint`, `hd`, `acr_values` or `kc_action` did. If you list one, check the matching claim (`org_id`, `hd`, `acr`) in `mapClaims`, or restrict it at the provider.
 
 Parameters that would change the client, the redirect, the PKCE, state or DPoP binding, what tokens or claims are issued, or the request as a whole can't be listed, and `createBezzie()` throws a `ConfigError` if you try: `client_id`, `client_secret`, `redirect_uri`, `response_type`, `response_mode`, `scope`, `state`, `nonce`, `code_challenge`, `code_challenge_method`, `dpop_jkt`, `audience`, `resource`, `claims`, `authorization_details`, `include_granted_scopes`, `request`, `request_uri`, `registration`, `sessionToken` (Okta), `max_age`, `id_token_hint` and `returnTo`. Use `scopes` and `audience` in the config for those. `max_age` is reserved because bezzie doesn't verify `auth_time`, so a browser-supplied value would only look like a check.
+
+## When a sign-in fails
+
+By default a sign-in that fails at `/auth/callback` ends on a plain-text error page: someone who cancels at the provider sees only "Access was denied." To bring them back to your app instead:
+
+```ts
+createBezzie({
+  // ...
+  redirectOnCallbackError: true,
+})
+```
+
+The browser is then redirected with `auth_error=<code>` added to the query. If this browser started the login, it goes to that login's `returnTo`. Without one, or if bezzie can't tell (the login expired, or was started in another browser), it goes to `defaultReturnTo`, or `/`. It never goes to bezzie's own login or callback route.
+
+| `auth_error` | Meaning |
+|---|---|
+| `access_denied` | The user cancelled, or the provider refused them |
+| `login_required`, `interaction_required`, `consent_required`, `account_selection_required` | A silent login (`prompt=none`) needs the user. These redirect even with the option off, if this browser started the login |
+| `temporarily_unavailable`, `server_error` | The provider reported a problem on its side |
+| `provider_unavailable` | Bezzie couldn't reach the provider, or it answered with a server error |
+| `expired_state` | The login can't be finished in this browser any more: it took longer than `pkceStateTtlSeconds`, a newer login replaced it, it was started in another browser, or its callback URL was opened again |
+| `login_rejected` | Your `mapClaims` or `onLogin` threw. Trying again won't usually help |
+| `authentication_failed` | Anything else, including any other provider error |
+
+TypeScript apps can import the list as the `CallbackErrorCode` type. A minor release may add codes, so handle one you don't know as `authentication_failed`.
+
+In your app:
+
+- **Any page that starts a login by itself must check for `auth_error` first** and show a "Try again" link instead, or a login that keeps failing loops. That includes every protected page that sends signed-out users to `/auth/login?returnTo=...`.
+- **Check whether the user is signed in before showing an error.** Going back to an old callback URL gives `expired_state` even with a live session.
+- **Treat the code as a hint, and match it against the list.** Anyone can send a link with `?auth_error=...` in it, so never show the value itself.
+
+Some failures are not redirected. Rate limiting still answers 429, `/auth/login` still answers 502 if it can't reach the provider, and an error thrown by your session adapter goes to your app's error handler (unless bezzie was only cleaning up after a provider error).
 
 ## Ending a Session from Your Own Route
 
@@ -333,6 +366,7 @@ adapter: memoryAdapter()
 | `cookieName` | `string` | `'__Host-session'` (`'session'` with `secureCookies: false`) | Name of the session cookie. Can't start with `__Host-` or `__Secure-` when `secureCookies` is `false`. |
 | `secureCookies` | `boolean` | `true` | When `false`, drops the `Secure` flag and `__Host-` prefix from bezzie's default cookie names — for plain-HTTP localhost development. Never disable in production. |
 | `defaultReturnTo` | `string` | `'/'` | Post-login redirect when no `?returnTo` query param is given. Must be a relative path. |
+| `redirectOnCallbackError` | `boolean` | `false` | Send the browser back to the app with `?auth_error=<code>` when a sign-in fails at `/auth/callback`, instead of a plain error page. See [When a sign-in fails](#when-a-sign-in-fails). |
 | `sessionTtlSeconds` | `number` | `2592000` (30 days) | Session TTL in seconds (at most 400 days), counted from login. A token refresh doesn't extend it. |
 | `pkceStateTtlSeconds` | `number` | `600` (10 minutes) | How long a started login can be completed, in seconds (at most 400 days). The login's CSRF cookie lasts as long. |
 | `refreshBufferSeconds` | `number` | `60` | Seconds before access token expiry to trigger a refresh |
